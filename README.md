@@ -5,15 +5,17 @@ Works out travel allowances (بدلات المرور) from the inspection-visits
 ## Counting model
 - **Activity (نشاط فردي):** one person on one sheet row. Every row produces one activity per person in it, even when the place, day and purpose repeat. Amounts, car use and exclusions are tracked per activity.
 - **Visit (زيارة):**
-  - `خطة المرور` rows for the **same team on the same day** form one visit, even across several entities or rows.
+  - `خطة المرور` rows at the **same location on the same day** form one visit, even when entity names, participants, or car use differ. Locations in different cities are distinct. Selecting only `له مبلغ` counts only visits with a positive priced activity in the current view; matching zero-cost activities remain visible within those visits.
   - Any other purpose: every row is its own visit.
   - Car use stays per activity. A visit is "mixed" when only part of the team or part of its rows used the car.
-- **Saving by car:** the cost of a car activity if it had been done without the car (travel × 2 plus the internal allowance), minus its actual cost. This is precomputed per activity as `alt` and `save`.
+- **Saving by car:** the difference between the actual and no-car day plans. The dashboard reports the net saving and counts each visit with any car activity once, including mixed visits.
 
 ## Cost rules for a person's day (v3.2, display options v3.3)
 
 All costing is done per person per day by `dayPlans()` in `js/engine.js`; stops are taken in sheet order.
 
+- **One costed stop per building per person per day:** edit `أرقام المواقع` in Settings or the `رقم الموقع` column of the `الجهات` Excel sheet. Give entities in the same city the same number to share a building, and different numbers to separate them. The seed list has reserved building numbers 101–103; other built-in numbers are based on the list order, so append new entries rather than reordering it. An unknown entity without a number is treated as its own location. The former `دمنهور الشاملة` name resolves to `دمنهور قوي عاملة` without changing the saved source rows or their exclusions.
+- **Departure service:** `من الفرع الي الموقف` is off by default. It adds one unit of the applicable service fare per person per day when travelling outside Damanhour without the authority car. It is also included in the no-car comparison.
 - **One internal fee per day (بدل داخلي):** a person gets at most one internal fee per day, whatever the number of places or whether they are in the same city. Setting: *بدل داخلي واحد فقط لكل فرد في اليوم* (on by default). Damanhour service and car allowances are not affected.
 - **One route for several cities (خط سير واحد):** stops outside Damanhour that the person did without the car form one trip: Damanhour → A → B → Damanhour, priced as `fare(A) + hop(A→B) + fare(B)`.
   * Two places in the **same city** need no hop (0), so the day costs one round trip.
@@ -58,17 +60,20 @@ All costing is done per person per day by `dayPlans()` in `js/engine.js`; stops 
 - The prices tab binds only the price inputs (`input[data-city]`), not the confirm buttons that share the attribute.
 - Corrupted stored lists (exceptions / zero entities) fall back to the defaults.
 - Danger confirm buttons are red again (the accent override had hidden them).
+- The Settings notification count uses a soft warning tint with readable text in both themes, even when the tab is selected.
 - On mobile, toasts sit above the modal footer while a dialog is open.
 - Dropping something that isn't a file no longer blocks the browser's default behaviour.
 
 ## Entry points
 - `index.html`: the app. `index.html?demo` loads demo data, `#open=report` opens the report dialog, `#open=filters` expands the filter board.
 
+The source is [nickburser122/Addad](https://github.com/nickburser122/Addad). No new public deployment was published with these changes. Browser storage does not transfer across site origins; use `تصدير الكل` from the original app and import the workbook in the new copy if needed.
+
 ## Input format
 One sheet with the header row `اليوم | جهة المرور | الغرض من المرور | القائم بالمرور | سيارة الهيئة`, one row per day. Settings sheets (المدن، الافراد، خطوط المدن، …) are read when present; the backup writes the pending pairs with an empty price so they can be filled in Excel and re-imported. Fuzzy column detection is used as a fallback.
 
 ## Storage
-localStorage only: `addad2.settings` (now also `internalOnce`, `chainTrips`, `mergeTrips`, `hideZero`, `pairs`), `addad2.data`, `addad3.ui` (filters, view, exclusions), `addad3.act` (report options), `addad2.theme`. Old `sel` people tabs are migrated into the people filter.
+localStorage only: `addad2.settings` (now also `internalOnce`, `chainTrips`, `mergeTrips`, `hideZero`, `pairs`, `branchService`, and entity location IDs), `addad2.data`, `addad3.ui` (filters, view, exclusions), `addad3.act` (report options), `addad2.theme`. Old `sel` people tabs are migrated into the people filter.
 
 ## Files
 `index.html` · `css/style.css` · `js/{data,xlsx,ui,timeline,engine,picker,filters,io,report,activity,views,app}.js` · `images/` · `tests/sanity.js` (`node tests/sanity.js`: real-tariff scenarios and invariants for the cost rules) · `tests/ui.js` (`npm i --no-save jsdom` then `node tests/ui.js`: boots the real app and drives settings, editor, import/export, reports)

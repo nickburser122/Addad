@@ -30,6 +30,7 @@ function loadStore() {
         entities: s.entities || {},
         people: { ...base.people, ...(s.people || {}) } };
       if (v < 10 && S.settings.people["شلتوت"]) S.settings.people["شلتوت"].cls = 1;
+      S.settings.exceptions = S.settings.exceptions.map(x => ({ ...x, name: entityRuleName(x.name) }));
       TL.sanitize(S.settings);
       if (v < base.v) saveSettings();
     } else S.settings = base;
@@ -51,6 +52,7 @@ function loadStore() {
       for (const k of Object.keys(base)) if (u.filters && k in u.filters) f[k] = u.filters[k];
       for (const k of Object.keys(base)) if (k !== "q" && k !== "from" && k !== "to" && !Array.isArray(f[k])) f[k] = [];
       if (Array.isArray(u.sel) && u.sel.length && !f.people.length) f.people = u.sel;
+      f.ents = [...new Set(f.ents.map(entityKey))];
       S.filters = f;
     }
   } catch (e) {}

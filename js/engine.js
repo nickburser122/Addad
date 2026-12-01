@@ -300,17 +300,18 @@ const ENG = (() => {
   }
 
   function mergeRows(base, incoming) {
-    const key = r => r.d + "|" + NZ(r.ent) + "|" + NZ(r.g) + "|" + r.people.map(personKey).sort().join(",");
-    const seen = new Set(base.map(key));
+    const key = r => JSON.stringify([r.d, entityKey(r.ent), NZ(r.g), r.people.map(n => [personKey(n), !!r.car || !!r.cp?.includes(n)]).sort((a, b) => a[0].localeCompare(b[0]))]);
+    const seen = new Map();
+    for (const r of base) { const k = key(r); seen.set(k, (seen.get(k) || 0) + 1); }
     const out = [...base];
     let dup = 0;
-    for (const r of incoming) { if (seen.has(key(r))) { dup++; continue; } out.push(r); }
+    for (const r of incoming) { const k = key(r), n = seen.get(k) || 0; if (n) { seen.set(k, n - 1); dup++; } else out.push(r); }
     return { rows: out, dup };
   }
 
   function purposeCat(g) {
     const z = NZ(g);
-    if (/خطه|مرور|دوري/.test(z)) return "plan";
+    if (z === NZ("خطة المرور")) return "plan";
     if (/فحص|شكو|تفتيش|معاينه/.test(z)) return "insp";
     return "other";
   }
@@ -353,16 +354,18 @@ const ENG = (() => {
     const forms = [];
     for (const [c, fs] of Object.entries(all)) for (const f of fs) { const n = NZ(f); forms.push([c, n]); const s = n.replace(/^ال/, ""); if (s !== n && s.length >= 3) forms.push([c, s]); }
     forms.sort((a, b) => b[1].length - a[1].length);
+    const overrides = entityOverrides(st);
     const info = { ...ENTITY_INFO };
-    for (const [k, o] of Object.entries(st.entities || {})) info[k] = { ...(info[k] || {}), ...o };
+    for (const [k, o] of Object.entries(overrides)) info[k] = { ...(info[k] || {}), ...o };
     const keys = Object.keys(info).sort((a, b) => b.length - a.length);
     const stripped = keys.map(k => [k, strip(k)]);
     const cache = new Map();
     return ent => {
-      const k = NZ(ent);
+      const k = entityKey(ent);
       if (cache.has(k)) return cache.get(k);
       let r;
-      const own = st.entities && st.entities[k];
+      const own = overrides[k];
+      const cityOverride = st.entityCity?.[k] || Object.entries(st.entityCity || {}).find(([n]) => entityKey(n) === k)?.[1];
       let hit = info[k], how = hit ? "map" : "";
       if (!hit) {
         const near = keys.find(x => x.length >= 5 && ((" " + k + " ").includes(" " + x + " ") || (k.length >= 5 && (" " + x + " ").includes(" " + k + " "))));
@@ -376,7 +379,7 @@ const ENG = (() => {
       }
       const type = hit && hit.type ? hit.type : UNTYPED;
       if (own && own.city) r = { city: own.city, type: own.type || type, how: "manual" };
-      else if (st.entityCity && st.entityCity[k]) r = { city: st.entityCity[k], type, how: "manual" };
+      else if (cityOverride) r = { city: cityOverride, type, how: "manual" };
       else if (hit && hit.city) r = { city: hit.city, type, how };
       else {
         const ex = forms.find(([, n]) => n === k);
@@ -391,6 +394,8 @@ const ENG = (() => {
           }
         }
       }
+      r.locationId = locationNumber(own?.locationId) ?? info[k]?.locationId ?? null;
+      r.location = r.locationId == null ? "e:" + k : "l:" + r.locationId;
       cache.set(k, r);
       return r;
     };
@@ -408,9 +413,9 @@ const ENG = (() => {
     const k = kmOf(c, d);
     return k == null ? null : k >= S.settings.farKm;
   };
-  const zeroSet = () => new Set(S.settings.zeroOn ? S.settings.zeroEntities.filter(Boolean).map(NZ) : []);
+  const zeroSet = () => new Set(S.settings.zeroOn ? S.settings.zeroEntities.filter(Boolean).map(entityKey) : []);
   let ZS = new Set();
-  const zeroHit = ent => ZS.has(NZ(ent));
+  const zeroHit = ent => ZS.has(entityKey(ent));
 
   const BANDS = ["in", "b1", "b2", "b3", "far", "?"];
   const bandLabel = b => ({ in: "داخل دمنهور", b1: "حتى 25 كم", b2: "25 – 45 كم", b3: "أكثر من 45 كم", far: "مدن بدل السفر", "?": "مسافة غير معروفة" })[b];
@@ -424,7 +429,10 @@ const ENG = (() => {
   function serviceCount(ek) {
     const st = S.settings;
     if (st.exceptionsOn) {
-      const ex = st.exceptions.find(x => x.name && (ek.includes(NZ(x.name)) || (ek.includes(" ") && NZ(x.name).includes(ek))));
+      const ex = st.exceptions.find(x => {
+        const k = entityKey(entityRuleName(x.name));
+        return k && (ek.includes(k) || (ek.includes(" ") && k.includes(ek)));
+      });
       if (ex) return { n: +ex.count || st.serviceDefault, ex: true };
     }
     return { n: st.serviceDefault, ex: false };
@@ -481,17 +489,31 @@ const ENG = (() => {
   function solve(stops, noCar) {
     const st = S.settings, res = new Map();
     const eff = s => noCar && s.p.car ? { ...s.p, car: false } : s.p;
-    const trip = new Map();
+    const trip = new Map(), primary = new Map();
+    const stopKey = v => JSON.stringify([v.city, v.location]);
+    const rank = s => {
+      if (eff(s).car) return s.v.city === DAMANHOUR ? Number(st.carInDamanhour) : Number(s.v.far !== false || st.carNearInternal);
+      return 2;
+    };
+    for (const s of stops) {
+      if (s.v.zero) continue;
+      const k = stopKey(s.v), prev = primary.get(k);
+      if (!prev || rank(s) > rank(prev)) primary.set(k, s);
+    }
+    const ordered = [...primary.values()];
     if (st.chainTrips) {
-      const ch = stops.filter(s => !eff(s).car && isTrip(s.v));
+      const ch = ordered.filter(s => !eff(s).car && isTrip(s.v));
       if (ch.length > 1) ch.forEach((s, i) => trip.set(s.v, tripLines(ch, i)));
     }
+    const departure = st.branchService && ordered.find(s => !eff(s).car && s.v.city && s.v.city !== DAMANHOUR);
     let paid = false;
-    for (const s of stops) {
+    for (const s of ordered) {
       let ls = lines(s.v, eff(s), trip.get(s.v));
       if (st.internalOnce) ls = ls.map(l => l.kind !== "class" ? l : paid ? { ...l, a: 0, once: true, note: ONCE_NOTE } : (paid = true, l));
+      if (s === departure) ls.push({ t: BRANCH_SERVICE, q: 1, a: TL.at(st.servicePrice, s.v.d), kind: "service" });
       res.set(s.v, ls);
     }
+    for (const s of stops) if (!res.has(s.v)) res.set(s.v, s.v.zero ? lines(s.v, eff(s)) : [{ t: s.v.ent, note: "انتقال محسوب لنفس الموقع في اليوم نفسه", a: 0, kind: "zero" }]);
     return res;
   }
 
@@ -542,6 +564,7 @@ const ENG = (() => {
         if (!l.pair) continue;
         let o = pairs[l.pair];
         if (!o) { const [a, b] = l.pair.split("|"); o = pairs[l.pair] = { a, b, days: new Set(), est: !!l.est }; }
+        o.est ||= !!l.est;
         o.days.add(d);
       }
     };
@@ -583,13 +606,14 @@ const ENG = (() => {
     for (let ri = 0; ri < raw.length; ri++) {
       const r = raw[ri];
       const cat = purposeCat(r.g);
-      const ek = NZ(r.ent);
-      let key = r.d + "|" + ek + "|" + (cat === "plan" ? cat : NZ(r.g) || cat);
+      const ent = entityName(r.ent), ek = entityKey(ent), g = NZ(r.g);
+      const oldCat = /خطه|مرور|دوري/.test(g) ? "plan" : cat;
+      let key = r.d + "|" + NZ(r.ent) + "|" + (oldCat === "plan" ? oldCat : g || oldCat);
       const n = (seen.get(key) || 0) + 1; seen.set(key, n); if (n > 1) key += "#" + n;
       let v = map.get(key);
       if (!v) {
-        const rc = resolver(r.ent);
-        v = { id: key, d: r.d, m: r.d.slice(0, 7), ent: r.ent, ek, g: r.g, cat, pk: purposeKey(r.g, cat), city: rc.city, type: rc.type, how: rc.how, ord: ri, parts: new Map(), rows: [] };
+        const rc = resolver(ent);
+        v = { id: key, d: r.d, m: r.d.slice(0, 7), ent, ek, originalEnt: r.ent, g: r.g, cat, pk: purposeKey(r.g, cat), ...rc, ord: ri, parts: new Map(), rows: [] };
         map.set(key, v);
       }
       v.rows.push(r.src);
@@ -611,8 +635,7 @@ const ENG = (() => {
       v.i = i;
       v.people = [...v.parts.values()];
       delete v.parts;
-      const team = v.people.map(p => p.key).sort().join(",");
-      const gk = v.cat === "plan" ? v.d + "|plan|" + team : "r|" + v.id;
+      const gk = v.cat === "plan" ? JSON.stringify([v.d, v.city, v.location]) : "r|" + v.id;
       let G = gmap.get(gk);
       if (!G) gmap.set(gk, G = { id: gk, d: v.d, m: v.m, cat: v.cat, pk: v.pk, g: v.g, legs: [] });
       G.legs.push(v);
@@ -623,7 +646,7 @@ const ENG = (() => {
       v.far = isFar(v.city, v.d);
       v.zero = ZS.has(v.ek);
       v.band = bandOf(v.city, v.km, v.far);
-      v.s = NZ(v.ent + " " + (v.city || "") + " " + v.g + " " + v.type + " " + v.people.map(p => p.name).join(" "));
+      v.s = NZ(v.ent + " " + v.originalEnt + " " + (v.city || "") + " " + v.g + " " + v.type + " " + v.people.map(p => p.name).join(" "));
     });
     const plans = dayPlans(legs, meta.pairs);
     for (const o of Object.values(meta.pairs)) { o.n = o.days.size; delete o.days; if (o.est) meta.pend++; }
@@ -636,7 +659,7 @@ const ENG = (() => {
         let sum = 0, miss = 0, est = 0;
         const k = { travel: 0, class: 0, service: 0, allow: 0 };
         for (const l of ls) { if (l.est) est += l.estN || 1; if (l.a == null) miss++; else { sum += l.a; if (l.kind in k) k[l.kind] += l.a; } }
-        const alt = p.car ? pl.altOf.get(v) : (miss ? null : sum);
+        const alt = miss ? null : p.car ? pl.altOf.get(v) : sum;
         items.push({ id: v.id + "|" + p.key, v, p, ls, full, raw, route, hid: full.length - ls.length, sum, miss, est, k, alt, save: p.car && alt != null ? alt - sum : 0 });
         v.sum += sum; v.miss += miss; v.est += est;
         inc(meta.people, p.key, p.name);
@@ -651,10 +674,14 @@ const ENG = (() => {
     visits.forEach((G, i) => {
       G.i = i;
       const pm = new Map();
-      for (const v of G.legs) for (const p of v.people) { const x = pm.get(p.key); if (x) x.car = x.car && p.car; else pm.set(p.key, { ...p }); }
+      for (const v of G.legs) for (const p of v.people) {
+        const x = pm.get(p.key);
+        if (x) { x.mixed ||= x.car !== p.car; x.car &&= p.car; }
+        else pm.set(p.key, { ...p, mixed: false });
+      }
       G.people = [...pm.values()];
       G.carN = G.people.filter(p => p.car).length;
-      G.mode = G.carN === 0 ? "nocar" : G.carN === G.people.length ? "car" : "mixed";
+      G.mode = G.legs.every(v => v.mode === "nocar") ? "nocar" : G.legs.every(v => v.mode === "car") ? "car" : "mixed";
       G.km = Math.max(-1, ...G.legs.map(v => v.km ?? -1));
       if (G.km < 0) G.km = null;
       G.inD = G.legs.every(v => v.city === DAMANHOUR);
@@ -687,7 +714,7 @@ const ENG = (() => {
     const pt = opt.skipPeriod ? null : periodTest(f);
     if (pt) tests.push(pt);
     const set = a => a && a.length ? new Set(a) : null;
-    const purp = set(f.purp), zone = set(f.zone), cities = set(f.cities), types = set(f.types), ents = set(f.ents), bands = set(f.bands);
+    const purp = set(f.purp), zone = set(f.zone), cities = set(f.cities), types = set(f.types), ents = set(f.ents?.map(entityKey)), bands = set(f.bands);
     if (purp) tests.push(v => purp.has(v.pk));
     if (zone) tests.push(v => zone.has(v.city === DAMANHOUR ? "in" : "out"));
     if (cities) tests.push(v => cities.has(v.city || "?"));
@@ -698,10 +725,9 @@ const ENG = (() => {
     if (q) tests.push(v => v.s.includes(q));
     const people = set(f.people);
     const car = set(f.car);
-    const amt = set(f.amt), kinds = set(f.kinds);
+    const paidOnly = onlyPaidVisits(f), amt = paidOnly ? null : set(f.amt), kinds = set(f.kinds);
     const excl = !opt.keepExcl && S.excl && S.excl.length ? new Set(S.excl) : null;
-    const items = [], excluded = [];
-    const vm = new Map();
+    const candidates = [], excluded = [];
     for (const it of M.items) {
       if (people && !people.has(it.p.key)) continue;
       if (car && !car.has(it.p.car ? "car" : "nocar")) continue;
@@ -712,7 +738,13 @@ const ENG = (() => {
       for (const t of tests) if (!t(v)) { ok = false; break; }
       if (!ok) continue;
       if (excl && excl.has(it.id)) { excluded.push(it); continue; }
-      items.push(it);
+      candidates.push(it);
+    }
+    const paid = paidOnly ? new Set(candidates.filter(it => amtOf(it) === "pos").map(it => it.v.V)) : null;
+    const items = paid ? candidates.filter(it => paid.has(it.v.V)) : candidates;
+    const vm = new Map();
+    for (const it of items) {
+      const v = it.v;
       let o = vm.get(v.V);
       if (!o) vm.set(v.V, o = { sum: 0, miss: 0, est: 0, keys: new Set(), legs: new Set(), n: 0, car: 0 });
       o.sum += it.sum; o.miss += it.miss; o.est += it.est; o.keys.add(it.p.key); o.legs.add(v); o.n++; if (it.p.car) o.car++;
@@ -739,7 +771,7 @@ const ENG = (() => {
     const persons = [...pm.values()].sort((a, b) => b.sum - a.sum || b.items.length - a.items.length);
     let total = 0, miss = 0, est = 0;
     for (const it of items) { total += it.sum; miss += it.miss; est += it.est; }
-    return { visits, legs, items, persons, total, miss, est, vm, excluded };
+    return { visits, legs, items, persons, total, miss, est, vm, excluded, paidOnly };
   }
 
   const FACETS = {
@@ -761,7 +793,7 @@ const ENG = (() => {
     const q = NZ(f.q || "");
     const excl = S.excl && S.excl.length ? new Set(S.excl) : null;
     const sel = {};
-    for (const k of FACET_KEYS) sel[k] = f[k] && f[k].length ? new Set(f[k]) : null;
+    for (const k of FACET_KEYS) sel[k] = f[k] && f[k].length ? new Set(k === "ents" ? f[k].map(entityKey) : f[k]) : null;
     const out = {};
     for (const k of FACET_KEYS) out[k] = new Map();
     const add = (k, vals, V) => { const m = out[k]; for (const x of Array.isArray(vals) ? vals : [vals]) { let s = m.get(x); if (!s) m.set(x, s = new Set()); s.add(V); } };

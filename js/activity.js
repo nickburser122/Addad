@@ -57,7 +57,7 @@ const ACT = (() => {
     const mode = G => { const o = VM.get(G); return o.car === 0 ? "nocar" : o.car === o.n ? "car" : "mixed"; };
     const kind = { travel: 0, class: 0, service: 0, allow: 0 };
     const T = { visits: R.visits.length, acts: R.items.length, days: new Set(R.visits.map(v => v.d)).size, people: R.persons.length, ents: new Set(R.items.map(it => it.v.ek)).size, cities: new Set(R.items.map(it => it.v.city || "?")).size, car: 0, nocar: 0, mixed: 0, carA: 0, nocarA: 0, inV: 0, outV: 0, multi: 0, sum: R.total, miss: R.miss, kind, carSum: 0, nocarSum: 0, alt: 0, save: 0, altMiss: 0 };
-    for (const G of R.visits) { T[mode(G)]++; const o = VM.get(G); [...o.legs].every(v => v.city === DAMANHOUR) ? T.inV++ : T.outV++; if (o.legs.size > 1) T.multi++; }
+    for (const G of R.visits) { T[mode(G)]++; const o = VM.get(G); [...o.legs].every(v => v.city === DAMANHOUR) ? T.inV++ : T.outV++; if (new Set([...o.legs].map(v => v.ek)).size > 1) T.multi++; }
     for (const it of R.items) {
       for (const k in it.k) kind[k] += it.k[k];
       if (it.p.car) { T.carA++; T.carSum += it.sum; if (it.alt == null) T.altMiss++; else { T.alt += it.alt; T.save += it.save; } }
@@ -103,10 +103,10 @@ const ACT = (() => {
         rows: rows.map((r, i) => '<tr><td class="c-n">' + (i + 1) + "</td><td>" + esc(r.l) + '</td><td class="c-r"><b>' + r.v + '</b></td><td class="c-r">' + r.a + "</td><td>" + bar(r.a, max) + '</td><td class="c-r">' + num(r.car) + '</td><td class="c-r">' + num(r.nocar) + '</td><td class="c-r">' + pct(r.a, T.acts) + "%</td></tr>"),
         foot: '<tr><td></td><td>الإجمالي</td><td class="c-r">' + T.visits + '</td><td class="c-r">' + T.acts + '</td><td></td><td class="c-r">' + T.carA + '</td><td class="c-r">' + T.nocarA + '</td><td class="c-r">100%</td></tr>' });
     };
-    B.push({ t: "html", html: '<section class="a-sec a-defs"><div><b>الزيارة</b><span>خطة المرور لنفس الفريق في نفس اليوم تُعد زيارة واحدة حتى لو شملت أكثر من جهة أو صف. أي غرض آخر: كل صف زيارة مستقلة.</span></div><div><b>النشاط الفردي</b><span>مشاركة فرد واحد في صف واحد. كل صف لكل فرد نشاط، وعليه يُحسب استخدام السيارة والمبلغ.</span></div></section>' });
+    B.push({ t: "html", html: '<section class="a-sec a-defs"><div><b>الزيارة</b><span>صفوف خطة المرور في الموقع نفسه واليوم نفسه تُحسب زيارة واحدة. لأي غرض آخر، يُحسب كل صف زيارة مستقلة.</span></div><div><b>النشاط الفردي</b><span>مشاركة فرد واحد في صف واحد. كل صف لكل فرد نشاط، وعليه يُحسب استخدام السيارة والمبلغ.</span></div></section>' });
     if (X.overview) {
       B.push({ t: "html", html: '<section class="a-sec"><h3>الملخص العام</h3><div class="a-kpis">' +
-        [["الزيارات", T.visits, T.multi ? T.multi + " منها متعددة الجهات" : ""], ["الأنشطة الفردية", T.acts, "فرد × صف"], ["أيام العمل", T.days, ""], ["الأفراد", T.people, ""], ["الجهات", T.ents, ""], ["المدن", T.cities, ""]].map(([l, v, s]) => "<div><span>" + l + "</span><b>" + v + "</b>" + (s ? "<small>" + s + "</small>" : "") + "</div>").join("") +
+        [["الزيارات", T.visits, R.paidOnly ? "الزيارات ذات التكلفة فقط" : T.multi ? T.multi + " منها متعددة الجهات" : ""], ["الأنشطة الفردية", T.acts, "فرد × صف"], ["أيام العمل", T.days, ""], ["الأفراد", T.people, ""], ["الجهات", T.ents, ""], ["المدن", T.cities, ""]].map(([l, v, s]) => "<div><span>" + l + "</span><b>" + v + "</b>" + (s ? "<small>" + s + "</small>" : "") + "</div>").join("") +
         '</div><div class="a-split"><div><span>زيارات داخل دمنهور</span><b>' + T.inV + "</b><small>" + pct(T.inV, T.visits) + '%</small></div><div><span>زيارات خارج دمنهور</span><b>' + T.outV + "</b><small>" + pct(T.outV, T.visits) + "%</small></div><div><span>متوسط الأنشطة لكل زيارة</span><b>" + (T.visits ? (T.acts / T.visits).toFixed(1) : "0") + "</b></div><div><span>متوسط الزيارات لكل يوم</span><b>" + (T.days ? (T.visits / T.days).toFixed(1) : "0") + "</b></div></div></section>" });
     }
     if (X.car) {
@@ -128,7 +128,7 @@ const ACT = (() => {
         foot: "<tr><td>الإجمالي</td>" + C.pcols.map(c => '<td class="c-r">' + C.ppMatrix.reduce((s, p) => s + (p.c[c.k] || 0), 0) + "</td>").join("") + (C.prestN ? '<td class="c-r">' + C.ppMatrix.reduce((s, p) => s + p.rest, 0) + "</td>" : "") + '<td class="c-r">' + T.acts + "</td></tr>" });
     }
     if (X.types) grpTable("حسب نوع الجهة", C.types.length + " نوع · زيارة خطة متعددة الجهات تُحسب ضمن كل نوع زارته", C.types, "نوع الجهة");
-    if (X.cities) grpTable("حسب المدينة", C.cities.length + " مدينة · زيارة خطة متعددة المدن تُحسب ضمن كل مدينة زارتها", C.cities, "المدينة");
+    if (X.cities) grpTable("حسب المدينة", C.cities.length + " مدينة", C.cities, "المدينة");
     if (X.months) grpTable("حسب الشهر", C.months.length + " شهر", C.months, "الشهر");
     if (X.ents) grpTable("حسب الجهة", C.ents.length + " جهة", C.ents, "الجهة");
 

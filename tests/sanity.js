@@ -67,7 +67,7 @@ check("S2 two places same city same day = one round trip + ONE internal fee", R.
 check("S2 not flagged (same city needs no pair price)", R.est, 0);
 check("S2 no pending pairs", ENG.M.meta.pend, 0);
 
-R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.kd2, "ميسرة")], { internalOnce: false });
+R = run([row(D, ENT.kd1, "ميسرة"), row(D, "مخازن ابو السيد", "ميسرة")], { internalOnce: false });
 check("S4 setting off → internal fee per place again", R.total, 2 * P(KD) + 2 * CLS3);
 
 R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.kd1, "ميسرة")]);
@@ -96,7 +96,7 @@ R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.ah, "ميسرة")], { chainTr
 check("S5 chain off → legacy round trip per city, one internal fee", R.total, 2 * P(KD) + 2 * P(AH) + CLS3);
 check("S5 chain off → never flagged", R.est, 0);
 
-R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.ah, "ميسرة"), row(D, ENT.kd2, "ميسرة")], { pairs: { [pk(KD, AH)]: 10 } });
+R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.ah, "ميسرة"), row(D, "مخازن ابو السيد", "ميسرة")], { pairs: { [pk(KD, AH)]: 10 } });
 check("S6 A→B→A uses the pair price twice", R.total, P(KD) + 10 + 10 + P(KD) + CLS3);
 
 R = run([row(D, ENT.dmn, "ميسرة"), row(D, ENT.itay, "ميسرة")]);
@@ -273,9 +273,9 @@ for (const seed of [7, 99, 2026]) {
   check("only the internal fee remains besides the route line", items.flatMap(it => it.ls).length, 2);
   check("only one item carries lines", withLines.length, 1);
 
-  R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.kd2, "ميسرة")]);
+  R = run([row(D, ENT.kd1, "ميسرة"), row(D, "مخازن ابو السيد", "ميسرة")]);
   const l2 = ENG.M.items.flatMap(it => it.ls).filter(l => l.kind === "travel");
-  check("two visits in the same city give one route line", l2.length, 1);
+  check("two stops in the same city give one route line", l2.length, 1);
   check("same-city route costs one round trip", l2[0].a, 2 * P(KD));
 
   R = run([row(D, ENT.kd1, "ميسرة"), row(D, ENT.ah, "ميسرة")]);
@@ -450,6 +450,32 @@ for (const seed of [7, 99, 2026]) {
 }
 
 check("شلتوت is first class by default", DEFAULT_SETTINGS.people["شلتوت"].cls, 1);
+
+{
+  const g = "خطة المرور";
+  const rows = [row(D, "المنطقة الاولي", "ميسرة", { g }), row(D, ENT.kd2, "ميسرة", { g, car: true }), row(D, ENT.kd1, "غادة", { g }), row(D, "مخازن ابو السيد", "ميسرة", { g }), row(D, "الشرطة", "غادة", { g }), row(D, ENT.kd1, "ميسرة", { g: "مرور دوري" }), row(D, ENT.kd1, "ميسرة", { g: "مرور دوري" })];
+  R = run(rows, { chainTrips: false, internalOnce: false });
+  check("shared buildings group plan rows even with different people or transport", R.visits.find(v => v.rows === 3).mode, "mixed");
+  check("different building and non-plan rows each count separately", R.visits.length, 5);
+  check("all rows retain separate activities", R.items.length, 7);
+  check("paid-only retains car participation on the paid visit", ENG.filter({ ...BLANK, amt: ["pos"] }).items.filter(i => i.p.car).length, 1);
+  check("paid-only drops three unpaid visits", ENG.filter({ ...BLANK, amt: ["pos"] }).visits.length, 2);
+  R = run(rows.slice(0, 2), { chainTrips: false, internalOnce: false });
+  check("one charge per building even with both day settings disabled", R.total, 2 * P(KD) + CLS3);
+  R = run(rows.slice(0, 2), { entities: { [ctx.NZ(ENT.kd2)]: { locationId: 700 } } });
+  check("editing the location number splits the plan visit", R.visits.length, 2);
+  R = run([row(D, "دمنهور الشاملة", "ميسرة", { g }), row(D, "المنطقة الثانية", "ميسرة", { g })]);
+  check("former Damanhour name keeps service exception and shares building", [R.visits.length, R.total], [1, 4 * DEFAULT_SETTINGS.servicePrice]);
+  check("former Damanhour name displays the replacement", R.visits[0].ents.includes("دمنهور قوي عاملة"), true);
+  R = run([row(D, "المنطقة الثالثة", "ميسرة", { g }), row(D, "ايتاي البارود قوي عاملة", "ميسرة", { g })]);
+  check("third region shares the Itay building", [R.visits.length, R.total], [1, 2 * P(IT) + CLS3]);
+  const departureRows = [row(D, ENT.kd1, "ميسرة"), row(D, ENT.ah, "ميسرة"), row(D, ENT.dmn, "غادة"), row(D, ENT.itay, "اباظة", { car: true })];
+  const off = run(departureRows).total;
+  R = run(departureRows, { branchService: true });
+  const service = R.items.flatMap(it => it.raw).filter(l => l.t === "من الفرع الي الموقف");
+  check("departure service charges one unit, once for the eligible person", [R.total - off, service.length, service[0]?.q], [DEFAULT_SETTINGS.servicePrice, 1, 1]);
+  check("merge retains same-row visits with distinct transport", ENG.mergeRows([rows[0]], [{ ...rows[0], car: true }]).rows.length, 2);
+}
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

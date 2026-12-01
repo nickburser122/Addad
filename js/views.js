@@ -52,18 +52,19 @@ const VIEWS = (() => {
   function dash(v) {
     const R = currentResult();
     const vis = R.visits;
-    if (!vis.length) { v.innerHTML = emptyBox("لا توجد زيارات تطابق التصفية الحالية"); return; }
+    if (!vis.length && !R.paidOnly) { v.innerHTML = emptyBox("لا توجد زيارات تطابق التصفية الحالية"); return; }
     const { total, miss } = R;
     const parts = R.items.length;
     const kind = { travel: 0, class: 0, service: 0, allow: 0 };
     let pc = 0, saved = 0, inSum = 0, inN = 0;
+    const carVisits = vis.filter(G => R.vm.get(G).car > 0).length;
     const days = new Set(), months = {};
     for (const x of vis) { days.add(x.d); if (x.inD) inN++; (months[x.m] || (months[x.m] = { n: 0, sum: 0 })).n++; }
     for (const it of R.items) {
       for (const k in it.k) kind[k] += it.k[k];
       months[it.v.m].sum += it.sum;
       if (it.v.city === DAMANHOUR) inSum += it.sum;
-      if (it.p.car) { pc++; saved += Math.max(0, it.save); }
+      if (it.p.car) { pc++; saved += it.save; }
     }
     const mk = Object.keys(months).sort(), nM = mk.length;
     const outSum = total - inSum;
@@ -80,9 +81,9 @@ const VIEWS = (() => {
 
     h += '<div class="kpis">' +
       '<div class="kpi hero"><span class="k-l">إجمالي المستحق</span><span class="k-v">' + fm(total) + "<small>جنيه</small></span><span class=\"k-s\">" + (prev ? delta(total, prev.sum) + " عن " + esc(prev.label) + " · " + fm(prev.sum) : nM > 1 ? fm(total / nM) + " / شهر" : "") + (miss ? " · +" + miss + " بلا سعر" : "") + "</span></div>" +
-      '<div class="kpi"><span class="k-l">الزيارات</span><span class="k-v">' + vis.length + '</span><span class="k-s">' + (prev ? delta(vis.length, prev.n) + " · " : "") + parts + " نشاط فردي · " + days.size + " يوم</span></div>" +
-      '<div class="kpi"><span class="k-l">تكلفة الزيارة</span><span class="k-v">' + fm(Math.round(total / vis.length)) + '<small>جنيه</small></span><span class="k-s">' + fm(Math.round(total / parts)) + " لكل نشاط فردي</span></div>" +
-      '<div class="kpi"><span class="k-l">وفّرته سيارة الهيئة</span><span class="k-v">' + fm(Math.round(saved)) + '<small>جنيه</small></span><span class="k-s">' + pc + " نشاط بالسيارة · " + pct(pc, parts) + '%</span><div class="ratio"><i style="width:' + pct(pc, parts) + '%"></i></div></div>' +
+      '<div class="kpi"><span class="k-l">الزيارات</span><span class="k-v">' + vis.length + '</span>' + (R.paidOnly ? '<span class="k-scope">الزيارات ذات التكلفة فقط</span>' : '') + '<span class="k-s">' + (prev ? delta(vis.length, prev.n) + " · " : "") + parts + " نشاط فردي · " + days.size + " يوم</span></div>" +
+      '<div class="kpi"><span class="k-l">تكلفة الزيارة</span><span class="k-v">' + fm(Math.round(vis.length ? total / vis.length : 0)) + '<small>جنيه</small></span><span class="k-s">' + fm(Math.round(parts ? total / parts : 0)) + " لكل نشاط فردي</span></div>" +
+      '<div class="kpi"><span class="k-l">وفّرته سيارة الهيئة</span><span class="k-v">' + fm(saved) + '<small>جنيه</small></span><span class="k-s">' + carVisits + " زيارة بالسيارة · " + pct(carVisits, vis.length) + "%<br>" + pc + ' نشاط بالسيارة</span><div class="ratio"><i style="width:' + pct(carVisits, vis.length) + '%"></i></div></div>' +
       '<div class="kpi"><span class="k-l">خارج دمنهور</span><span class="k-v">' + pct(outSum, total) + '<small>% من المبلغ</small></span><span class="k-s">' + (vis.length - inN) + " من " + vis.length + ' زيارة</span><div class="ratio"><i style="width:' + pct(outSum, total) + '%"></i></div></div>' +
       '<div class="kpi"><span class="k-l">الأعلى مستحقاً</span><span class="k-v nm">' + esc(top ? top.name : "—") + '</span><span class="k-s">' + (top ? fm(top.sum) + " · " + pct(top.sum, total) + "% من الإجمالي" : "") + "</span></div></div>";
 
@@ -94,7 +95,7 @@ const VIEWS = (() => {
     h += '<section class="panel"><div class="panel-hd"><h2>شهرياً</h2><p>' + (nM > 1 ? fm(total / nM) + " جنيه / شهر" : "") + '</p></div><div class="cols">' +
       mk.map(k => { const o = months[k]; return '<button class="col' + (msel.has(k) ? " on" : "") + '" data-f="months" data-k="' + k + '" title="' + UI.mlabel(k) + " · " + o.n + " زيارة · " + fm(o.sum) + ' جنيه"><b>' + fm(Math.round(o.sum)) + '</b><span class="stk" style="height:' + Math.max(2, o.sum / mmax * 100) + '%"><i style="flex:1"></i></span><small>' + MONTH_SHORT[+k.slice(5) - 1] + "<br>" + o.n + "</small></button>"; }).join("") + "</div></section></div>";
 
-    const cities = bySum(group(R.items, x => x.city || "?")).slice(0, 10);
+    const cities = bySum(group(R.items, x => x.city || "?", true)).slice(0, 10);
     const cmax = Math.max(1, ...cities.map(c => c[1].sum));
     h += '<div class="grid g2"><section class="panel"><div class="panel-hd"><h2>بنود الصرف</h2></div><div class="kbar">' + KIND.map(([k], i) => kind[k] ? '<i style="flex:' + kind[k] + ";background:" + KC[i] + '"></i>' : "").join("") + '</div><div class="dlist">' +
       KIND.map(([k, l], i) => '<div class="ln"><span><span class="sw" style="background:' + KC[i] + '"></span>' + l + "</span><b>" + fm(kind[k]) + ' <span class="mut sm">' + pct(kind[k], total) + "%</span></b></div>").join("") +
@@ -111,18 +112,18 @@ const VIEWS = (() => {
         '<tr class="sumrow"><td>الإجمالي</td>' + cm.map(m => '<td class="n">' + fm(Math.round(months[m].sum)) + "</td>").join("") + '<td class="n">' + fm(Math.round(total)) + "</td></tr></tbody></table></div></section>";
     }
 
-    const ents = bySum(group(R.items, x => x.ek)).slice(0, 10);
+    const ents = bySum(group(R.items, x => x.ek, true)).slice(0, 10);
     const emax = Math.max(1, ...ents.map(c => c[1].sum));
     const entName = k => (ENG.M.meta.ents[k] || { l: k }).l;
     const purp = group(R.items, x => x.V.pk, true);
     const pmax = Math.max(1, ...purp.map(p => p[1].n.size));
-    const car = { nocar: [0, 0], car: [0, 0] };
-    for (const it of R.items) { const c = car[it.p.car ? "car" : "nocar"]; c[0]++; c[1] += it.sum; }
+    const car = { nocar: [new Set(), 0], car: [new Set(), 0] };
+    for (const it of R.items) { const c = car[it.p.car ? "car" : "nocar"]; c[0].add(it.v.V); c[1] += it.sum; }
     const carSel = new Set(S.filters.car);
     const pm = ENG.M.meta.purp;
     h += '<div class="grid g2"><section class="panel"><div class="panel-hd"><div><h2>الزيارات حسب الغرض</h2><p>' + purp.length + ' غرض · كل غرض باسمه</p></div><button class="btn sm" data-act-report>' + icons.report + 'تقرير</button></div><div class="bars">' +
       barList(purp.map(([k, o]) => ({ k, l: esc((pm[k] || { l: k }).l), parts: [o.n.size], o })), "purp", pmax, r => r.o.n.size + ' <span class="mut sm">زيارة · ' + r.o.acts + " نشاط</span>") +
-      '</div><div class="dlist carlist">' + [["nocar", "بدون سيارة"], ["car", "بسيارة الهيئة"]].map(([k, l]) => '<button data-f="car" data-k="' + k + '" class="' + (carSel.has(k) ? "on" : "") + '"><span><span class="sw ' + k + '"></span>' + l + '</span><span class="mut">' + car[k][0] + " نشاط · " + fm(car[k][1]) + " جنيه</span></button>").join("") + "</div></section>";
+      '</div><div class="dlist carlist">' + [["nocar", "بدون سيارة"], ["car", "بسيارة الهيئة"]].map(([k, l]) => '<button data-f="car" data-k="' + k + '" class="' + (carSel.has(k) ? "on" : "") + '"><span><span class="sw ' + k + '"></span>' + l + '</span><span class="mut">' + car[k][0].size + " زيارة · " + fm(car[k][1]) + " جنيه</span></button>").join("") + "</div></section>";
     h += '<section class="panel"><div class="panel-hd"><h2>الجهات حسب التكلفة</h2></div><div class="bars">' +
       barList(ents.map(([k, o]) => ({ k, l: esc(entName(k)), parts: [o.sum], o })), "ents", emax, r => fm(r.o.sum) + ' <span class="mut sm">· ' + r.o.n.size + "</span>") + "</div></section></div>";
     v.innerHTML = h;
@@ -138,7 +139,8 @@ const VIEWS = (() => {
     const o = VM && VM.get(G) || { sum: G.sum, miss: G.miss, keys: null, legs: null };
     const legs = o.legs ? G.legs.filter(v => o.legs.has(v)) : G.legs;
     const multi = G.legs.length > 1;
-    return '<tr' + (multi ? ' class="multi"' : "") + '><td data-l="اليوم">' + dateCell(G.d) + '</td><td data-l="الجهة" class="c-ent">' + (multi ? '<span class="legs-n">' + G.legs.length + " جهات · زيارة واحدة</span>" : "") + legs.map(legCell).join("") + (legs.length < G.legs.length ? '<div class="mut sm">+' + (G.legs.length - legs.length) + " خارج التصفية</div>" : "") + '</td><td data-l="الغرض"><button class="tag' + (G.cat === "plan" ? " w" : "") + '" data-f="purp" data-k="' + esc(G.pk) + '">' + esc(G.cat === "plan" ? "خطة المرور" : G.g || CAT[G.cat]) + '</button></td><td data-l="الأفراد"><div class="people">' + G.people.map(p => '<button class="pc' + (p.car ? " car" : "") + (o.keys && !o.keys.has(p.key) ? " dim" : "") + '" data-person="' + esc(p.key) + '" title="' + (p.car ? "بسيارة الهيئة" : "بدون سيارة") + (o.keys && !o.keys.has(p.key) ? " · خارج التصفية" : "") + '">' + (p.car ? icons.car : "") + esc(p.name) + "</button>").join("") + '</div></td><td class="n c-amt" data-l="المستحق">' + money(o.sum, o.miss, o.est) + "</td></tr>";
+    const entCount = G.ents.length;
+    return '<tr' + (multi ? ' class="multi"' : "") + '><td data-l="اليوم">' + dateCell(G.d) + '</td><td data-l="الجهة" class="c-ent">' + (multi ? '<span class="legs-n">' + (entCount > 1 ? entCount + " جهات" : G.legs.length + " صفوف") + " · زيارة واحدة</span>" : "") + legs.map(legCell).join("") + (legs.length < G.legs.length ? '<div class="mut sm">+' + (G.legs.length - legs.length) + " خارج التصفية</div>" : "") + '</td><td data-l="الغرض"><button class="tag' + (G.cat === "plan" ? " w" : "") + '" data-f="purp" data-k="' + esc(G.pk) + '">' + esc(G.cat === "plan" ? "خطة المرور" : G.g || CAT[G.cat]) + '</button></td><td data-l="الأفراد"><div class="people">' + G.people.map(p => '<button class="pc' + (p.car ? " car" : "") + (o.keys && !o.keys.has(p.key) ? " dim" : "") + '" data-person="' + esc(p.key) + '" title="' + (p.mixed ? "بالسيارة وبدونها" : p.car ? "بسيارة الهيئة" : "بدون سيارة") + (o.keys && !o.keys.has(p.key) ? " · خارج التصفية" : "") + '">' + (p.car || p.mixed ? icons.car : "") + esc(p.name) + "</button>").join("") + '</div></td><td class="n c-amt" data-l="المستحق">' + money(o.sum, o.miss, o.est) + "</td></tr>";
   }
   function visits(v) {
     const R = currentResult();
@@ -146,7 +148,7 @@ const VIEWS = (() => {
     const sort = SORTS[S.vsort] ? S.vsort : "d-desc";
     const list = sort === "sum" ? [...R.visits].sort((a, b) => R.vm.get(b).sum - R.vm.get(a).sum) : [...R.visits].sort(SORTS[sort][1]);
     let shown = Math.min(list.length, S.vlimit);
-    let h = '<section class="panel"><div class="panel-hd"><div><h2>الزيارات</h2><p>' + list.length + " زيارة · " + R.items.length + " نشاط فردي · " + fm(R.total) + ' جنيه</p></div><span id="v-sort"></span></div><p class="note sm defn">' + icons.info + "<span><b>الزيارة</b>: خطة المرور لنفس الفريق في نفس اليوم = زيارة واحدة حتى لو تعددت الجهات والصفوف، وأي غرض آخر = كل صف زيارة. <b>النشاط الفردي</b>: مشاركة فرد واحد في صف واحد، وعليه يُحسب المبلغ والسيارة.</span></p>";
+    let h = '<section class="panel"><div class="panel-hd"><div><h2>الزيارات</h2><p>' + list.length + " زيارة · " + R.items.length + " نشاط فردي · " + fm(R.total) + ' جنيه</p>' + (R.paidOnly ? '<span class="k-scope">الزيارات ذات التكلفة فقط</span>' : '') + '</div><span id="v-sort"></span></div><p class="note sm defn">' + icons.info + "<span><b>الزيارة</b>: صفوف خطة المرور في الموقع نفسه واليوم نفسه تُحسب زيارة واحدة. لأي غرض آخر، يُحسب كل صف زيارة مستقلة. <b>النشاط الفردي</b>: مشاركة فرد واحد في صف واحد، وعليه يُحسب المبلغ والسيارة.</span></p>";
     h += '<div class="tw"><table class="vt"><thead><tr><th>اليوم</th><th>جهة المرور والمدينة</th><th>الغرض</th><th>القائمون بالمرور</th><th class="n">المستحق</th></tr></thead><tbody>';
     if (!list.length) h += '<tr><td colspan="5" class="empty">لا نتائج <button class="btn sm" data-clear-all>مسح التصفية</button></td></tr>';
     h += list.slice(0, shown).map(visitRow).join("");
@@ -289,7 +291,7 @@ const VIEWS = (() => {
   function prices(v) {
     const st = S.settings;
     const used = {};
-    for (const x of ENG.M.visits) if (x.city) used[x.city] = (used[x.city] || 0) + 1;
+    for (const G of ENG.M.visits) for (const c of G.cities) used[c] = (used[c] || 0) + 1;
     const cities = Object.keys(st.prices).sort((a, b) => (TL.latest(st.prices[b]) ?? -1) - (TL.latest(st.prices[a]) ?? -1) || a.localeCompare(b, "ar"));
     const cityMode = st.allowMode === "city";
     const ic = icons;
@@ -310,9 +312,9 @@ const VIEWS = (() => {
     h += '<div class="grid g3">';
     h += '<section class="panel"><div class="panel-hd"><div><h2>الدرجات</h2></div></div><table class="mini"><thead><tr><th></th><th>داخلي</th><th>بدل سفر</th></tr></thead><tbody>' + [1, 2, 3].map(c => "<tr><td>" + CLS[c] + "</td><td>" + tlMoney("classAmount:" + c, st.classAmount[c], numInput(st.classAmount[c], 'data-cls="' + c + '"')) + "</td><td>" + tlMoney("carAllowance:" + c, st.carAllowance[c], numInput(st.carAllowance[c], 'data-allow="' + c + '"')) + "</td></tr>").join("") + "</tbody></table>" +
       '<label class="toggle" style="margin-top:12px"><input type="checkbox" id="s-nearint"' + (st.carNearInternal ? " checked" : "") + '><span class="sw"></span>بالسيارة لمدينة بلا بدل سفر: صرف الداخلي</label><label class="toggle" style="margin-top:8px"><input type="checkbox" id="s-carin"' + (st.carInDamanhour ? " checked" : "") + '><span class="sw"></span>داخل دمنهور بالسيارة: صرف سيرفيس</label><label class="toggle" style="margin-top:8px"><input type="checkbox" id="s-once"' + (st.internalOnce ? " checked" : "") + '><span class="sw"></span>بدل داخلي واحد فقط لكل فرد في اليوم</label><label class="toggle" style="margin-top:8px"><input type="checkbox" id="s-chain"' + (st.chainTrips ? " checked" : "") + '><span class="sw"></span>أكثر من مدينة في اليوم: خط سير واحد</label></section>';
-    h += '<section class="panel"><div class="panel-hd"><div><h2>سيرفيس دمنهور</h2></div></div><div class="stack"><div class="pf set"><label>سعر السيرفيس الواحد</label>' + tlMoney("servicePrice", st.servicePrice, numInput(st.servicePrice, 'id="s-svc"')) + '</div><div class="pf set"><label>العدد الافتراضي</label>' + numInput(st.serviceDefault, 'id="s-svcn"') + '</div><label class="toggle"><input type="checkbox" id="s-exon"' + (st.exceptionsOn ? " checked" : "") + '><span class="sw"></span>استثناءات (عدد مختلف)</label><div class="stack"' + (st.exceptionsOn ? "" : ' style="opacity:.45"') + ">" + st.exceptions.map((x, i) => '<div class="ex-row"><input class="txt" data-exn="' + i + '" value="' + esc(x.name) + '" placeholder="اسم الجهة">' + numInput(x.count, 'data-exc="' + i + '" style="width:60px"') + '<button class="icon-btn sm" data-exd="' + i + '" aria-label="حذف">' + ic.x + "</button></div>").join("") + '<button class="lnk" id="s-exadd">+ إضافة استثناء</button></div></div></section>';
+    h += '<section class="panel"><div class="panel-hd"><div><h2>سيرفيس دمنهور</h2></div></div><div class="stack"><div class="pf set"><label>سعر السيرفيس الواحد</label>' + tlMoney("servicePrice", st.servicePrice, numInput(st.servicePrice, 'id="s-svc"')) + '</div><div class="pf set"><label>العدد الافتراضي</label>' + numInput(st.serviceDefault, 'id="s-svcn"') + '</div><label class="toggle"><input type="checkbox" id="s-branch-service"' + (st.branchService ? ' checked' : '') + '><span class="sw"></span>' + BRANCH_SERVICE + '</label><p class="mut sm">سيرفيس واحد لكل فرد في اليوم عند الانتقال خارج دمنهور بدون سيارة الهيئة.</p><label class="toggle"><input type="checkbox" id="s-exon"' + (st.exceptionsOn ? " checked" : "") + '><span class="sw"></span>استثناءات (عدد مختلف)</label><div class="stack"' + (st.exceptionsOn ? "" : ' style="opacity:.45"') + ">" + st.exceptions.map((x, i) => '<div class="ex-row"><input class="txt" data-exn="' + i + '" value="' + esc(x.name) + '" placeholder="اسم الجهة">' + numInput(x.count, 'data-exc="' + i + '" style="width:60px"') + '<button class="icon-btn sm" data-exd="' + i + '" aria-label="حذف">' + ic.x + "</button></div>").join("") + '<button class="lnk" id="s-exadd">+ إضافة استثناء</button></div></div></section>';
     const zc = {};
-    for (const x of ENG.M.visits) if (x.zero) zc[x.ek] = (zc[x.ek] || 0) + 1;
+    for (const G of ENG.M.visits) for (const k of new Set(G.legs.filter(x => x.zero).map(x => x.ek))) zc[k] = (zc[k] || 0) + 1;
     h += '<section class="panel"><div class="panel-hd"><div><h2>جهات بدون تكلفة</h2></div><label class="toggle"><input type="checkbox" id="s-zon"' + (st.zeroOn ? " checked" : "") + '><span class="sw"></span></label></div><div class="stack"' + (st.zeroOn ? "" : ' style="opacity:.45"') + ">" + st.zeroEntities.map((z, i) => '<div class="ex-row"><input class="txt" data-zn="' + i + '" value="' + esc(z) + '" placeholder="اسم الجهة"><span class="mut sm nw">' + (zc[NZ(z)] || 0) + '</span><button class="icon-btn sm" data-zd="' + i + '" aria-label="حذف">' + ic.x + "</button></div>").join("") + '<button class="lnk" id="s-zadd">+ إضافة جهة</button></div></section></div>';
 
     h += '<section class="panel"><div class="panel-hd"><div><h2>المدن</h2><p>السعر اتجاه واحد</p></div><div class="row"><div class="seg" id="s-amode"><button data-m="city" aria-pressed="' + cityMode + '">البدل حسب المدينة</button><button data-m="km" aria-pressed="' + !cityMode + '">حسب المسافة</button></div>' + (cityMode ? "" : '<span class="pf set"><label>الحد كم</label>' + numInput(st.farKm, 'id="s-far" style="width:64px"') + "</span>") + '<input class="txt" id="s-newcity" placeholder="مدينة جديدة" style="width:140px"><button class="btn sm" id="s-addcity">إضافة</button></div></div>' +
@@ -332,6 +334,13 @@ const VIEWS = (() => {
     const unk = Object.entries(ENG.M.meta.unknown).sort((a, b) => (a[1].city ? 1 : 0) - (b[1].city ? 1 : 0) || b[1].n - a[1].n);
     const nNone = unk.filter(([, o]) => !o.city).length;
     h += '<section class="panel' + (nNone ? " attn" : "") + '" id="ent-map"><div class="panel-hd"><div><h2>ربط الجهات بالمدن</h2><p>' + (unk.length ? (nNone ? nNone + " جهة بلا مدينة · " : "") + (unk.length - nNone) + " جهة مستنتجة تحتاج تأكيد" : Object.keys(ENTITY_INFO).length + " جهة مدمجة") + (Object.keys(st.entities || {}).length ? " · " + Object.keys(st.entities).length + " معدّلة يدوياً" : "") + "</p></div></div>" + (unk.length ? '<div class="map-grid">' + unk.map(([k, o]) => '<div class="map-item' + (o.city ? " guess" : " none") + '"><span>' + esc(o.l) + "<small>" + o.n + " زيارة" + (o.city ? " · مستنتجة: " + esc(o.city) : "") + '</small></span><span class="row nw">' + (o.city ? '<button class="icon-btn sm" data-okent="' + esc(k) + '" data-city="' + esc(o.city) + '" title="تأكيد" aria-label="تأكيد">' + icons.check + "</button>" : "") + '<span data-ent="' + esc(k) + '"></span></span></div>').join("") + "</div>" : '<p class="note">كل الجهات في الملف مربوطة بمدنها ✓</p>') + "</section>";
+
+    const locations = new Map();
+    const locationEntities = { ...ENTITY_INFO, ...entityOverrides(st) };
+    for (const [k, o] of Object.entries(locationEntities)) locations.set(k, entityName(o.name || ENTITY_INFO[k]?.name || k));
+    for (const x of ENG.M.legs) locations.set(x.ek, x.ent);
+    const locationRows = [...locations].map(([k, name]) => ({ k, name, ...ENG.resolve(name) })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    h += '<section class="panel" id="locations"><div class="panel-hd"><div><h2>أرقام المواقع</h2><p>استخدم الرقم نفسه للجهات في المبنى نفسه، ورقماً مختلفاً لكل مبنى مستقل.</p></div><input class="txt" id="s-location-search" type="search" placeholder="بحث" aria-label="بحث في المواقع"></div><div class="tw location-table"><table class="city-tbl"><thead><tr><th>الجهة</th><th>المدينة</th><th>رقم الموقع</th></tr></thead><tbody>' + locationRows.map(o => '<tr data-location-row="' + esc(NZ(o.name + ' ' + (o.city || '') + ' ' + (o.locationId || ''))) + '"><td>' + esc(o.name) + '</td><td>' + esc(o.city || '—') + '</td><td>' + numInput(o.locationId, 'data-location="' + esc(o.k) + '" aria-label="رقم الموقع: ' + esc(o.name) + '"') + '</td></tr>').join('') + '</tbody></table></div></section>';
 
     const ppl = Object.entries(st.people).sort((a, b) => a[1].name.localeCompare(b[1].name, "ar"));
     h += '<div class="grid g2"><section class="panel"><div class="panel-hd"><div><h2>درجات الأفراد</h2></div><span id="s-defcls"></span></div><div class="map-grid">' + ppl.map(([k, p]) => '<div class="map-item"><span>' + esc(p.name) + '</span><span data-pcls="' + esc(k) + '"></span></div>').join("") + "</div></section>";
@@ -358,6 +367,26 @@ const VIEWS = (() => {
     chk("#s-merge", i => st.mergeTrips = i.checked);
     chk("#s-hidez", i => st.hideZero = i.checked);
     chk("#s-carin", i => st.carInDamanhour = i.checked);
+    chk("#s-branch-service", i => st.branchService = i.checked);
+    const locationSearch = v.querySelector('#s-location-search');
+    const searchLocations = () => v.querySelectorAll('[data-location-row]').forEach(row => row.hidden = !row.dataset.locationRow.includes(NZ(locationSearch.value)));
+    locationSearch.oninput = searchLocations;
+    v.querySelectorAll('[data-location]').forEach(i => {
+      i.oninput = () => i.setCustomValidity('');
+      i.onkeydown = e => { if (e.key === 'Enter') i.blur(); };
+      i.onchange = () => {
+        const k = i.dataset.location, id = locationNumber(i.value);
+        if (i.value.trim() && id == null) { i.setCustomValidity('أدخل رقماً صحيحاً موجباً'); i.reportValidity(); return; }
+        const o = { ...entityOverrides(st)[k], name: locations.get(k) };
+        if (id == null && !ENTITY_INFO[k]) delete o.locationId; else o.locationId = id ?? ENTITY_INFO[k].locationId;
+        st.entities[k] = o;
+        save();
+        const r = ENG.resolve(o.name);
+        i.value = r.locationId ?? '';
+        i.closest('tr').dataset.locationRow = NZ(o.name + ' ' + (r.city || '') + ' ' + (r.locationId || ''));
+        searchLocations();
+      };
+    });
     chk("#s-exon", i => st.exceptionsOn = i.checked);
     chk("#s-zon", i => st.zeroOn = i.checked);
     v.querySelectorAll("[data-exn]").forEach(i => i.onchange = () => { st.exceptions[+i.dataset.exn].name = i.value.trim(); save(); });

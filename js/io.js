@@ -15,17 +15,17 @@ const IO = (() => {
   const blank = v => v == null || v === "";
   const badRows = (rows, i, j) => rows.filter(r => dateOf(r[i], r[j]).bad).length;
   const span = p => [p.from || "", p.to || ""];
-  const OPTIONS = [["internalOnce", "بدل داخلي واحد لكل فرد في اليوم"], ["chainTrips", "خط سير واحد للأيام متعددة المدن"], ["mergeTrips", "دمج خط السير في بند واحد"], ["hideZero", "إخفاء البنود التي قيمتها صفر"], ["carNearInternal", "بالسيارة لمدينة بلا بدل سفر: صرف الداخلي"], ["carInDamanhour", "داخل دمنهور بالسيارة: صرف سيرفيس"]];
+  const OPTIONS = [["internalOnce", "بدل داخلي واحد لكل فرد في اليوم"], ["chainTrips", "خط سير واحد للأيام متعددة المدن"], ["mergeTrips", "دمج خط السير في بند واحد"], ["hideZero", "إخفاء البنود التي قيمتها صفر"], ["carNearInternal", "بالسيارة لمدينة بلا بدل سفر: صرف الداخلي"], ["carInDamanhour", "داخل دمنهور بالسيارة: صرف سيرفيس"], ["branchService", BRANCH_SERVICE]];
   const FIELD = { d: "التاريخ", e: "جهة المرور", g: "الغرض", p: "القائمون بالمرور", c: "سيارة الهيئة" };
 
   function settingsSheets() {
     const st = S.settings;
     const cities = Object.keys(st.prices).sort((a, b) => (TL.latest(st.km[b]) ?? -1) - (TL.latest(st.km[a]) ?? -1));
     const ents = { ...Object.fromEntries(Object.entries(ENTITY_INFO).map(([k, o]) => [k, o])) };
-    for (const [k, o] of Object.entries(st.entities || {})) ents[k] = { ...(ents[k] || { name: o.name || k }), ...o };
+    for (const [k, o] of Object.entries(entityOverrides(st))) ents[k] = { ...ents[k], ...o, name: entityName(o.name || ents[k]?.name || k) };
     return [
       { name: "المدن", cols: [22, 12, 12, 10, 12, 12], rows: [["المدينة", "السعر", "المسافة", "بدل سفر", "من", "إلى"], ...cities.flatMap(c => [st.prices[c], st.km[c], st.allow[c]].some(TL.dated) ? [...TL.periods(st.prices[c]).map(p => [c, p.v, "", "", ...span(p)]), ...TL.periods(st.km[c]).map(p => [c, "", p.v, "", ...span(p)]), ...TL.periods(st.allow[c]).map(p => [c, "", "", p.v === true, ...span(p)])] : [[c, st.prices[c], st.km[c], !!st.allow[c], "", ""]])] },
-      { name: "الجهات", cols: [36, 18, 16], rows: [["الجهة", "النوع", "المدينة"], ...Object.values(ents).sort((a, b) => String(a.city).localeCompare(String(b.city), "ar")).map(o => [o.name, o.type || "", o.city || ""])] },
+      { name: "الجهات", cols: [36, 18, 16, 14], rows: [["الجهة", "النوع", "المدينة", "رقم الموقع"], ...Object.values(ents).sort((a, b) => String(a.city).localeCompare(String(b.city), "ar")).map(o => [o.name, o.type || "", o.city || "", o.locationId ?? ""])] },
       { name: "الافراد", cols: [20, 10, 12, 12], rows: [["الاسم", "الدرجة", "من", "إلى"], ...Object.values(st.people).sort((a, b) => a.name.localeCompare(b.name, "ar")).flatMap(p => TL.periods(p.cls).map(x => [p.name, x.v, ...span(x)]))] },
       { name: "الدرجات", cols: [12, 14, 14, 12, 12], rows: [["الدرجة", "بدل داخلي", "بدل سفر", "من", "إلى"], ...[1, 2, 3].flatMap(c => TL.dated(st.classAmount[c]) || TL.dated(st.carAllowance[c]) ? [...TL.periods(st.classAmount[c]).map(p => [c, p.v, "", ...span(p)]), ...TL.periods(st.carAllowance[c]).map(p => [c, "", p.v, ...span(p)])] : [[c, st.classAmount[c], st.carAllowance[c], "", ""]])] },
       { name: "سعر السيرفيس", cols: [14, 12, 12], rows: [["السعر", "من", "إلى"], ...TL.periods(st.servicePrice).map(p => [p.v, ...span(p)])] },
@@ -41,7 +41,7 @@ const IO = (() => {
     const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const dayCell = d => { const x = new Date(d + "T00:00:00Z"); return WD[x.getUTCDay()] + " " + UI.p2(x.getUTCDate()) + " " + MO[x.getUTCMonth()] + " " + x.getUTCFullYear(); };
     let rows;
-    if (withData && S.raw.length) rows = S.raw.map(r => [dayCell(r.d), r.ent, r.g, r.people.join(" - "), !!r.car]);
+    if (withData && S.raw.length) rows = S.raw.map(r => [dayCell(r.d), entityName(r.ent), r.g, r.people.map(n => !r.car && r.cp?.includes(n) ? n + " (بسيارة الهيئة)" : n).join(" - "), !!r.car]);
     else {
       const m = UI.today().slice(0, 7), n = UI.lastDay(+m.slice(0, 4), +m.slice(5, 7));
       rows = [];
@@ -63,7 +63,7 @@ const IO = (() => {
     const c = findSheet(sheets, "المدن");
     if (c) out.push({ key: "cities", label: "المدن (السعر · المسافة · بدل السفر)" + skipNote(body(c), 4, 5), n: body(c).length, apply: st => { const pa = acc(), ka = acc(), aa = acc(), seen = new Set(); for (const r of body(c)) { const n = String(r[0] || "").trim(), d = dateOf(r[4], r[5]); if (!n || d.bad) continue; const name = canonCity(n); seen.add(name); if (!blank(r[1])) pa.add(name, per(num(r[1]), d)); if (!blank(r[2])) ka.add(name, per(num(r[2]), d)); if (!blank(r[3])) aa.add(name, per(bool(r[3]), d)); } for (const k of seen) { st.prices[k] = pa.has(k) ? pa.get(k) : null; st.km[k] = ka.has(k) ? ka.get(k) : null; st.allow[k] = aa.has(k) ? aa.get(k) : false; } } });
     const e = findSheet(sheets, "الجهات");
-    if (e) out.push({ key: "ents", label: "الجهات (النوع · المدينة)", n: body(e).length, apply: st => { st.entities = st.entities || {}; for (const r of body(e)) { const n = String(r[0] || "").trim(); if (!n) continue; const k = NZ(n); const base = ENTITY_INFO[k]; const o = { name: n, type: String(r[1] || "").trim() || (base && base.type) || UNTYPED, city: r[2] ? canonCity(String(r[2]).trim()) : (base && base.city) || null }; if (!base || base.type !== o.type || base.city !== o.city) st.entities[k] = o; } } });
+    if (e) out.push({ key: "ents", label: "الجهات (النوع · المدينة)", n: body(e).length, apply: st => { st.entities = st.entities || {}; for (const r of body(e)) { const n = String(r[0] || "").trim(); if (!n) continue; const k = entityKey(n), base = ENTITY_INFO[k], prev = st.entities[k] || {}; const id = locationNumber(r[3]); const o = { ...prev, name: entityName(n), type: String(r[1] || "").trim() || prev.type || base?.type || UNTYPED, city: r[2] ? canonCity(String(r[2]).trim()) : prev.city || base?.city || null }; if (id != null) o.locationId = id; if (!base || base.type !== o.type || base.city !== o.city || (o.locationId ?? base.locationId) !== base.locationId || st.entities[k]) st.entities[k] = o; } } });
     const p = findSheet(sheets, "الافراد");
     if (p) out.push({ key: "people", label: "الأفراد ودرجاتهم" + skipNote(body(p), 2, 3), n: body(p).length, apply: st => { const pa = acc(), names = new Map(); for (const r of body(p)) { const n = String(r[0] || "").trim(), d = dateOf(r[2], r[3]), g = clsFrom(r[1]); if (!n || d.bad || (g == null && d.dated)) continue; const k = ENG.personKey(n); names.set(k, n); pa.add(k, per(g || st.defaultClass, d)); } pa.each((k, v) => st.people[k] = { name: names.get(k), cls: v }); } });
     const g = findSheet(sheets, "الدرجات");
@@ -75,7 +75,7 @@ const IO = (() => {
     const z = findSheet(sheets, "بدون تكلفة");
     if (z) out.push({ key: "zero", label: "جهات بدون تكلفة", n: body(z).length, apply: st => { st.zeroEntities = body(z).map(r => String(r[0] || "").trim()).filter(Boolean); } });
     const x = findSheet(sheets, "استثناءات السيرفيس");
-    if (x) out.push({ key: "exc", label: "استثناءات السيرفيس", n: body(x).length, apply: st => { st.exceptions = body(x).map(r => ({ name: String(r[0] || "").trim(), count: num(r[1]) || 4 })).filter(o => o.name); } });
+    if (x) out.push({ key: "exc", label: "استثناءات السيرفيس", n: body(x).length, apply: st => { st.exceptions = body(x).map(r => ({ name: entityRuleName(String(r[0] || "").trim()), count: num(r[1]) || 4 })).filter(o => o.name); } });
     const q = findSheet(sheets, "خطوط المدن");
     if (q) out.push({ key: "pairs", label: "الخطوط بين المدن (السعر)" + skipNote(body(q), 3, 4), n: body(q).length, apply: st => { const pa = acc(); for (const r of body(q)) { const a = canonCity(String(r[0] || "").trim()), b = canonCity(String(r[1] || "").trim()), n = num(r[2]), d = dateOf(r[3], r[4]); if (!a || !b || a === b || n == null || n < 0 || d.bad) continue; pa.add(pairKey(a, b), per(n, d)); } pa.each((k, v) => st.pairs[k] = v); } });
     return out;
