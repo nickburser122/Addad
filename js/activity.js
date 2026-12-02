@@ -2,7 +2,7 @@ const ACT = (() => {
   const { esc, fm, fm2, pct, icons } = UI;
   const SECTIONS = [
     ["overview", "الملخص العام", true, "a"],
-    ["car", "السيارة: الزيارات والأنشطة", true, "a"],
+    ["car", "استخدام السيارة", true, "a"],
     ["purp", "حسب الغرض", true, "a"],
     ["people", "حسب الفرد", true, "a"],
     ["peoplePurp", "الأفراد × الغرض", false, "a"],
@@ -25,13 +25,13 @@ const ACT = (() => {
   const pairsUsed = R => { const m = new Map(); for (const it of R.items) for (const l of it.raw) if (l.pair) { const o = m.get(l.pair) || [l.pair, S.settings.pairs[l.pair] ?? null, false]; if (l.est) o[2] = true; m.set(l.pair, o); } return [...m.values()].sort((a, b) => a[0].localeCompare(b[0], "ar")); };
 
   function loadOpts() {
-    const base = { scope: "view", sections: Object.fromEntries(SECTIONS.map(([k, , on]) => [k, on])), arabic: !!S.settings.org.arabicDigits, title: "تقرير نشاط المرور", v: 2 };
+    const base = { scope: "view", sections: Object.fromEntries(SECTIONS.map(([k, , on]) => [k, on])), arabic: !!S.settings.org.arabicDigits, charts: false, title: "تقرير نشاط المرور", v: 2 };
     try {
       const o = JSON.parse(localStorage.getItem(KEY) || "null");
       if (o) {
         const sec = { ...base.sections, ...(o.sections || {}) };
         if (o.v !== 2) { if (o.cost === false) ["costSum", "costPeople", "carRank"].forEach(k => sec[k] = false); if (o.prices) sec.prices = true; }
-        return { ...base, scope: o.scope || base.scope, arabic: o.arabic ?? base.arabic, title: o.title || base.title, sections: sec };
+        return { ...base, scope: o.scope || base.scope, arabic: o.arabic ?? base.arabic, charts: !!o.charts, title: o.title || base.title, sections: sec };
       }
     } catch (e) {}
     return base;
@@ -94,58 +94,86 @@ const ACT = (() => {
   const money = n => n ? fm2(n) : '<span class="a-z">—</span>';
   const signed = n => !n ? '<span class="a-z">—</span>' : (n < 0 ? '<span class="a-neg">−' + fm2(-n) + "</span>" : fm2(n));
 
+  const WD = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const WD_ORDER = [6, 0, 1, 2, 3, 4, 5];
+  function cols(title, sub, data, legend, note) {
+    const max = Math.max(1, ...data.map(d => d.n));
+    return '<section class="a-sec a-chart"><h3>' + title + '</h3><p class="a-sub">' + sub + '</p><div class="a-cols">' +
+      data.map(d => '<div class="a-col"><b>' + d.n + '</b><div class="a-stk" style="height:' + Math.max(2, Math.round(d.n / max * 100)) + '%">' + (d.p != null ? '<i style="height:' + Math.round(d.p / (d.n || 1) * 100) + '%"></i>' : "") + "</div><span>" + esc(d.l) + "</span></div>").join("") +
+      "</div>" + (legend || note ? '<div class="a-leg">' + (legend || "") + (note ? "<em>" + note + "</em>" : "") + "</div>" : "") + "</section>";
+  }
+  function charts(R, C) {
+    const out = [], T = C.tot;
+    if (C.months.length >= 2) {
+      const pk = [...C.months].sort((a, b) => b.a - a.a)[0];
+      const avg = T.acts / C.months.length;
+      out.push(cols("الاتجاه الشهري", "الأنشطة الفردية لكل شهر", C.months.map(m => ({ l: m.l, n: m.a, p: m.car })), '<span><i class="k1"></i>بالسيارة</span><span><i class="k2"></i>بدون سيارة</span>', "الذروة: " + esc(pk.l) + " (" + pk.a + ") · المتوسط الشهري: " + avg.toFixed(1)));
+    }
+    if (T.days >= 5) {
+      const c = [0, 0, 0, 0, 0, 0, 0];
+      for (const v of R.visits) { const d = new Date(v.d + "T00:00:00").getDay(); if (!isNaN(d)) c[d]++; }
+      const data = WD_ORDER.filter(i => c[i]).map(i => ({ l: WD[i], n: c[i] }));
+      if (data.length >= 2) {
+        const top = [...data].sort((a, b) => b.n - a.n)[0];
+        out.push(cols("التوزيع على أيام الأسبوع", "عدد الزيارات لكل يوم", data, "", "الأعلى: " + top.l + " · " + pct(top.n, T.visits) + "% من الزيارات"));
+      }
+    }
+    return out;
+  }
+
   function blocks(R, C, o, st) {
     const B = [], T = C.tot, X = o.sections;
     const grpTable = (title, sub, rows, firstCol) => {
       const max = Math.max(1, ...rows.map(r => r.a));
       B.push({ t: "table", title, sub,
-        head: '<tr><th class="c-n">م</th><th>' + firstCol + '</th><th class="c-r">الزيارات</th><th class="c-r">الأنشطة</th><th class="a-bc"></th><th class="c-r">نشاط بالسيارة</th><th class="c-r">نشاط بدون سيارة</th><th class="c-r">النسبة</th></tr>',
+        head: '<tr><th class="c-n">م</th><th>' + firstCol + '</th><th class="c-r">الزيارات</th><th class="c-r">الأنشطة</th><th class="a-bc"></th><th class="c-r">بالسيارة</th><th class="c-r">بدون سيارة</th><th class="c-r">% من الأنشطة</th></tr>',
         rows: rows.map((r, i) => '<tr><td class="c-n">' + (i + 1) + "</td><td>" + esc(r.l) + '</td><td class="c-r"><b>' + r.v + '</b></td><td class="c-r">' + r.a + "</td><td>" + bar(r.a, max) + '</td><td class="c-r">' + num(r.car) + '</td><td class="c-r">' + num(r.nocar) + '</td><td class="c-r">' + pct(r.a, T.acts) + "%</td></tr>"),
         foot: '<tr><td></td><td>الإجمالي</td><td class="c-r">' + T.visits + '</td><td class="c-r">' + T.acts + '</td><td></td><td class="c-r">' + T.carA + '</td><td class="c-r">' + T.nocarA + '</td><td class="c-r">100%</td></tr>' });
     };
-    B.push({ t: "html", html: '<section class="a-sec a-defs"><div><b>الزيارة</b><span>صفوف خطة المرور في الموقع نفسه واليوم نفسه تُحسب زيارة واحدة. لأي غرض آخر، يُحسب كل صف زيارة مستقلة.</span></div><div><b>النشاط الفردي</b><span>مشاركة فرد واحد في صف واحد. كل صف لكل فرد نشاط، وعليه يُحسب استخدام السيارة والمبلغ.</span></div></section>' });
+    B.push({ t: "html", html: '<section class="a-sec a-defs"><div><b>زيارة</b><span>خطة المرور: نفس الموقع ونفس اليوم = زيارة واحدة. باقي الأغراض: كل صف = زيارة.</span></div><div><b>نشاط فردي</b><span>فرد واحد × صف واحد. أساس حساب السيارة والتكلفة.</span></div></section>' });
     if (X.overview) {
       B.push({ t: "html", html: '<section class="a-sec"><h3>الملخص العام</h3><div class="a-kpis">' +
-        [["الزيارات", T.visits, R.paidOnly ? "الزيارات ذات التكلفة فقط" : T.multi ? T.multi + " منها متعددة الجهات" : ""], ["الأنشطة الفردية", T.acts, "فرد × صف"], ["أيام العمل", T.days, ""], ["الأفراد", T.people, ""], ["الجهات", T.ents, ""], ["المدن", T.cities, ""]].map(([l, v, s]) => "<div><span>" + l + "</span><b>" + v + "</b>" + (s ? "<small>" + s + "</small>" : "") + "</div>").join("") +
-        '</div><div class="a-split"><div><span>زيارات داخل دمنهور</span><b>' + T.inV + "</b><small>" + pct(T.inV, T.visits) + '%</small></div><div><span>زيارات خارج دمنهور</span><b>' + T.outV + "</b><small>" + pct(T.outV, T.visits) + "%</small></div><div><span>متوسط الأنشطة لكل زيارة</span><b>" + (T.visits ? (T.acts / T.visits).toFixed(1) : "0") + "</b></div><div><span>متوسط الزيارات لكل يوم</span><b>" + (T.days ? (T.visits / T.days).toFixed(1) : "0") + "</b></div></div></section>" });
+        [["الزيارات", T.visits, R.paidOnly ? "الزيارات ذات التكلفة فقط" : T.multi ? T.multi + " متعددة الجهات" : ""], ["الأنشطة الفردية", T.acts, ""], ["أيام العمل", T.days, ""], ["الأفراد", T.people, ""], ["الجهات", T.ents, ""], ["المدن", T.cities, ""]].map(([l, v, s]) => "<div><span>" + l + "</span><b>" + v + "</b>" + (s ? "<small>" + s + "</small>" : "") + "</div>").join("") +
+        '</div><div class="a-split"><div><span>داخل دمنهور</span><b>' + T.inV + "</b><small>" + pct(T.inV, T.visits) + '%</small></div><div><span>خارج دمنهور</span><b>' + T.outV + "</b><small>" + pct(T.outV, T.visits) + "%</small></div><div><span>نشاط / زيارة</span><b>" + (T.visits ? (T.acts / T.visits).toFixed(1) : "0") + "</b></div><div><span>زيارة / يوم عمل</span><b>" + (T.days ? (T.visits / T.days).toFixed(1) : "0") + "</b></div></div></section>" });
     }
     if (X.car) {
       const row = (l, n, of) => "<div><span>" + l + "</span><b>" + n + "</b><small>" + pct(n, of) + "%</small>" + '<i style="--w:' + pct(n, of) + '%"></i></div>';
-      B.push({ t: "html", html: '<section class="a-sec"><h3>السيارة: الزيارات والأنشطة</h3><div class="a-car"><div class="a-car-g"><h4>الأنشطة الفردية</h4><div class="a-car-r">' + row("بسيارة الهيئة", T.carA, T.acts) + row("بدون سيارة", T.nocarA, T.acts) + '</div></div><div class="a-car-g"><h4>الزيارات</h4><div class="a-car-r">' + row("كل الفريق بالسيارة", T.car, T.visits) + row("كل الفريق بدون سيارة", T.nocar, T.visits) + (T.mixed ? row("مختلطة", T.mixed, T.visits) : "") + "</div></div></div>" + (T.mixed ? '<p class="a-fn">«مختلطة»: زيارة ذهب فيها بعض الفريق أو بعض الصفوف بسيارة الهيئة والباقي بدونها. الاستخدام الفعلي يُتابَع على مستوى النشاط الفردي.</p>' : "") + "</section>" });
+      B.push({ t: "html", html: '<section class="a-sec"><h3>استخدام السيارة</h3><div class="a-car"><div class="a-car-g"><h4>الأنشطة الفردية</h4><div class="a-car-r">' + row("بسيارة الهيئة", T.carA, T.acts) + row("بدون سيارة", T.nocarA, T.acts) + '</div></div><div class="a-car-g"><h4>الزيارات</h4><div class="a-car-r">' + row("الفريق كله بالسيارة", T.car, T.visits) + row("الفريق كله بدون سيارة", T.nocar, T.visits) + (T.mixed ? row("مختلطة", T.mixed, T.visits) : "") + "</div></div></div>" + (T.mixed ? '<p class="a-fn">مختلطة: جزء من الفريق بالسيارة والباقي بدونها.</p>' : "") + "</section>" });
     }
-    if (X.purp) grpTable("حسب الغرض", C.purp.length + " غرض · كل غرض باسمه كما ورد في الملف", C.purp, "الغرض");
+    if (o.charts) charts(R, C).forEach(html => B.push({ t: "html", html }));
+    if (X.purp) grpTable("حسب الغرض", C.purp.length + " غرض", C.purp, "الغرض");
     if (X.people) {
       const max = Math.max(1, ...C.people.map(r => r.a));
-      B.push({ t: "table", title: "حسب الفرد", sub: C.people.length + " فرد · الزيارات بعد الدمج، والأنشطة بعدد الصفوف",
+      B.push({ t: "table", title: "حسب الفرد", sub: C.people.length + " فرد · خطة / فحص / أخرى بعدد الزيارات",
         head: '<tr><th class="c-n">م</th><th>الاسم</th><th>الدرجة</th><th class="c-r">الزيارات</th><th class="c-r">الأنشطة</th><th class="a-bc"></th><th class="c-r">بالسيارة</th><th class="c-r">بدونها</th><th class="c-r">خطة</th><th class="c-r">فحص</th><th class="c-r">أخرى</th></tr>',
         rows: C.people.map((r, i) => '<tr><td class="c-n">' + (i + 1) + "</td><td><b>" + esc(r.l) + "</b></td><td>" + r.cl + '</td><td class="c-r"><b>' + r.v + '</b></td><td class="c-r">' + r.a + "</td><td>" + bar(r.a, max) + '</td><td class="c-r">' + num(r.car) + '</td><td class="c-r">' + num(r.nocar) + '</td><td class="c-r">' + num(r.plan) + '</td><td class="c-r">' + num(r.insp) + '</td><td class="c-r">' + num(r.other) + "</td></tr>"),
-        foot: '<tr><td></td><td colspan="3">الإجمالي</td><td class="c-r">' + T.acts + '</td><td></td><td class="c-r">' + T.carA + '</td><td class="c-r">' + T.nocarA + '</td><td colspan="3" class="c-r a-fn2">خطة/فحص/أخرى بعدد الزيارات</td></tr>' });
+        foot: '<tr><td></td><td colspan="3">الإجمالي</td><td class="c-r">' + T.acts + '</td><td></td><td class="c-r">' + T.carA + '</td><td class="c-r">' + T.nocarA + '</td><td colspan="3"></td></tr>' });
     }
     if (X.peoplePurp && C.pcols.length) {
-      B.push({ t: "table", title: "الأفراد × الغرض", sub: "عدد الأنشطة الفردية لكل فرد في كل غرض" + (C.prestN ? " · «باقي الأغراض» تضم " + C.prestN + " غرض أقل تكراراً" : ""),
+      B.push({ t: "table", title: "الأفراد × الغرض", sub: "الأنشطة الفردية" + (C.prestN ? " · باقي الأغراض: " + C.prestN + " غرض" : ""),
         head: "<tr><th>الاسم</th>" + C.pcols.map(c => '<th class="c-r a-vh">' + esc(c.l) + "</th>").join("") + (C.prestN ? '<th class="c-r a-vh">باقي الأغراض</th>' : "") + '<th class="c-r">الإجمالي</th></tr>',
         rows: C.ppMatrix.map(p => "<tr><td><b>" + esc(p.l) + "</b></td>" + C.pcols.map(c => '<td class="c-r">' + num(p.c[c.k] || 0) + "</td>").join("") + (C.prestN ? '<td class="c-r">' + num(p.rest) + "</td>" : "") + '<td class="c-r"><b>' + p.a + "</b></td></tr>"),
         foot: "<tr><td>الإجمالي</td>" + C.pcols.map(c => '<td class="c-r">' + C.ppMatrix.reduce((s, p) => s + (p.c[c.k] || 0), 0) + "</td>").join("") + (C.prestN ? '<td class="c-r">' + C.ppMatrix.reduce((s, p) => s + p.rest, 0) + "</td>" : "") + '<td class="c-r">' + T.acts + "</td></tr>" });
     }
-    if (X.types) grpTable("حسب نوع الجهة", C.types.length + " نوع · زيارة خطة متعددة الجهات تُحسب ضمن كل نوع زارته", C.types, "نوع الجهة");
+    if (X.types) grpTable("حسب نوع الجهة", C.types.length + " نوع · الزيارة متعددة الجهات تُحسب في كل نوع", C.types, "نوع الجهة");
     if (X.cities) grpTable("حسب المدينة", C.cities.length + " مدينة", C.cities, "المدينة");
     if (X.months) grpTable("حسب الشهر", C.months.length + " شهر", C.months, "الشهر");
     if (X.ents) grpTable("حسب الجهة", C.ents.length + " جهة", C.ents, "الجهة");
 
     const anyCost = X.costSum || X.costPeople || X.carRank || X.costPurp || X.costMonths;
     if (anyCost) {
-      B.push({ t: "html", html: '<section class="a-sec a-cost a-cost-hd"><h3>التكلفة · ملاحظة للشفافية</h3><p class="a-fn">كل المبالغ التالية محسوبة آلياً <b>بالأسعار والبدلات المسجّلة يوم إصدار التقرير (' + UI.dlabel(UI.today()) + ")</b> وليست أسعار يوم الزيارة. الأسعار تتغير، لذا تُعرض للشفافية فقط ولا تُعد مستند صرف؛ الكشوف الفردية هي المرجع. <b>التوفير</b> = ما كان سيُصرف لو تمت أنشطة السيارة بدونها (انتقال ذهاب وعودة + بدل داخلي) ناقص ما يُصرف فعلاً بالسيارة.</p></section>" });
+      B.push({ t: "html", html: '<section class="a-sec a-cost a-cost-hd"><h3>التكلفة التقديرية</h3><p class="a-fn">بأسعار <b>' + UI.dlabel(UI.today()) + "</b> لا بأسعار يوم الزيارة · للاسترشاد وليست مستند صرف · <b>التوفير</b> = تكلفة النشاط بدون سيارة − تكلفته بالسيارة.</p></section>" });
     }
     if (X.costSum) {
       const noCarTotal = T.sum + T.save;
-      B.push({ t: "html", html: '<section class="a-sec a-cost"><h3>ملخص التكلفة والتوفير <small>(' + PRICE_TAG + ')</small></h3><div class="a-cost-in"><div class="a-cost-tot"><span>إجمالي التكلفة التقديرية</span><b>' + fm2(T.sum) + " <small>جنيه</small></b>" + (T.miss ? "<em>+ " + T.miss + " بند بلا سعر لم يُحتسب</em>" : "") + '</div><div class="a-cost-k">' + KIND_ROWS.map(([k, l]) => "<div><span>" + l + "</span><b>" + fm2(T.kind[k]) + "</b><small>" + pct(T.kind[k], T.sum) + "%</small></div>").join("") + "</div></div>" +
-        '<div class="a-save"><div><span>تكلفة أنشطة السيارة (' + T.carA + ")</span><b>" + fm2(T.carSum) + "</b></div><div><span>تكلفة الأنشطة بدون سيارة (" + T.nocarA + ")</span><b>" + fm2(T.nocarSum) + "</b></div><div><span>لو تمت كلها بدون سيارة</span><b>" + fm2(noCarTotal) + '</b></div><div class="hl"><span>وفّرته سيارة الهيئة</span><b>' + signed(T.save) + "</b><small>" + pct(T.save, noCarTotal) + "% من التكلفة البديلة</small></div></div>" +
-        (T.altMiss ? '<p class="a-fn">' + T.altMiss + " نشاط بالسيارة لم يُحسب له توفير لعدم وجود سعر للمدينة.</p>" : "") + (R.est ? '<p class="a-fn">' + R.est + " بند انتقال بين مدينتين محسوب بسعر تقديري إلى أن يُحدَّد سعر الخط.</p>" : "") +
-        '<p class="a-fn">أساس الحساب: سيرفيس دمنهور ' + TL.label(st.servicePrice, fm) + " جنيه للمرة · بدل داخلي " + [1, 2, 3].map(c => CLS[c] + " " + TL.label(st.classAmount[c], fm)).join("، ") + " · بدل سفر بالسيارة " + [1, 2, 3].map(c => CLS[c] + " " + TL.label(st.carAllowance[c], fm)).join("، ") + (st.internalOnce ? " · البدل الداخلي مرة واحدة لكل فرد في اليوم" : "") + (st.chainTrips ? " · اليوم متعدد المدن يُحسب كخط سير واحد" : "") + ".</p></section>" });
+      B.push({ t: "html", html: '<section class="a-sec a-cost"><h3>ملخص التكلفة والتوفير <small>(' + PRICE_TAG + ')</small></h3><div class="a-cost-in"><div class="a-cost-tot"><span>إجمالي التكلفة التقديرية</span><b>' + fm2(T.sum) + " <small>جنيه</small></b>" + (T.miss ? "<em>" + T.miss + " بند بلا سعر غير محتسب</em>" : "") + '</div><div class="a-cost-k">' + KIND_ROWS.map(([k, l]) => "<div><span>" + l + "</span><b>" + fm2(T.kind[k]) + "</b><small>" + pct(T.kind[k], T.sum) + "%</small></div>").join("") + "</div></div>" +
+        '<div class="a-save"><div><span>أنشطة بالسيارة (' + T.carA + ")</span><b>" + fm2(T.carSum) + "</b></div><div><span>أنشطة بدون سيارة (" + T.nocarA + ")</span><b>" + fm2(T.nocarSum) + "</b></div><div><span>التكلفة البديلة بدون سيارة</span><b>" + fm2(noCarTotal) + '</b></div><div class="hl"><span>التوفير</span><b>' + signed(T.save) + "</b><small>" + pct(T.save, noCarTotal) + "% من التكلفة البديلة</small></div></div>" +
+        (T.altMiss ? '<p class="a-fn">' + T.altMiss + " نشاط بالسيارة بلا توفير محسوب (سعر المدينة غير محدد).</p>" : "") + (R.est ? '<p class="a-fn">' + R.est + " بند انتقال بين مدينتين بسعر تقديري.</p>" : "") +
+        '<p class="a-fn">الأساس: سيرفيس دمنهور ' + TL.label(st.servicePrice, fm) + " جنيه للمرة · بدل داخلي " + [1, 2, 3].map(c => CLS[c] + " " + TL.label(st.classAmount[c], fm)).join("، ") + " · بدل سفر بالسيارة " + [1, 2, 3].map(c => CLS[c] + " " + TL.label(st.carAllowance[c], fm)).join("، ") + (st.internalOnce ? " · البدل الداخلي مرة واحدة لكل فرد في اليوم" : "") + (st.chainTrips ? " · اليوم متعدد المدن يُحسب كخط سير واحد" : "") + ".</p></section>" });
     }
     if (X.costPeople) {
       const ps = [...C.people].sort((a, b) => b.sum - a.sum);
-      B.push({ t: "table", title: "تكلفة كل فرد", sub: PRICE_TAG + " · مرتبة من الأعلى تكلفة", cls: "a-cost-t",
+      B.push({ t: "table", title: "تكلفة كل فرد", sub: PRICE_TAG + " · تنازلياً", cls: "a-cost-t",
         head: '<tr><th class="c-n">م</th><th>الاسم</th><th class="c-r">الأنشطة</th><th class="c-r">انتقال</th><th class="c-r">داخلي</th><th class="c-r">سيرفيس</th><th class="c-r">بدل سفر</th><th class="c-r">الإجمالي</th><th class="c-r">النسبة</th><th class="c-r">متوسط النشاط</th></tr>',
         rows: ps.map((p, i) => '<tr><td class="c-n">' + (i + 1) + "</td><td><b>" + esc(p.l) + '</b></td><td class="c-r">' + p.a + '</td><td class="c-r">' + money(p.k4.travel) + '</td><td class="c-r">' + money(p.k4.class) + '</td><td class="c-r">' + money(p.k4.service) + '</td><td class="c-r">' + money(p.k4.allow) + '</td><td class="c-r"><b>' + fm2(p.sum) + "</b>" + (p.miss ? '<small class="r-nil">+' + p.miss + " بلا سعر</small>" : "") + '</td><td class="c-r">' + pct(p.sum, T.sum) + '%</td><td class="c-r">' + fm2(p.a ? p.sum / p.a : 0) + "</td></tr>"),
         foot: '<tr><td></td><td>الإجمالي</td><td class="c-r">' + T.acts + '</td><td class="c-r">' + fm2(T.kind.travel) + '</td><td class="c-r">' + fm2(T.kind.class) + '</td><td class="c-r">' + fm2(T.kind.service) + '</td><td class="c-r">' + fm2(T.kind.allow) + '</td><td class="c-r">' + fm2(T.sum) + '</td><td class="c-r">100%</td><td class="c-r">' + fm2(T.acts ? T.sum / T.acts : 0) + "</td></tr>" });
@@ -153,7 +181,7 @@ const ACT = (() => {
     if (X.carRank) {
       const ps = [...C.people].sort((a, b) => b.car - a.car || b.save - a.save);
       const max = Math.max(1, ...ps.map(p => p.car));
-      B.push({ t: "table", title: "الأكثر استخداماً للسيارة", sub: PRICE_TAG + " · التوفير = تكلفته البديلة بدون سيارة − تكلفته الفعلية بالسيارة", cls: "a-cost-t",
+      B.push({ t: "table", title: "الأكثر استخداماً للسيارة", sub: PRICE_TAG, cls: "a-cost-t",
         head: '<tr><th class="c-n">م</th><th>الاسم</th><th class="c-r">أنشطة بالسيارة</th><th class="a-bc"></th><th class="c-r">من أنشطته</th><th class="c-r">تكلفته بالسيارة</th><th class="c-r">لو بدون سيارة</th><th class="c-r">التوفير</th><th class="c-r">لكل نشاط</th></tr>',
         rows: ps.map((p, i) => '<tr><td class="c-n">' + (i + 1) + "</td><td><b>" + esc(p.l) + '</b></td><td class="c-r"><b>' + num(p.car) + "</b></td><td>" + bar(p.car, max, "sage") + '</td><td class="c-r">' + pct(p.car, p.a) + '%</td><td class="c-r">' + money(p.carSum) + '</td><td class="c-r">' + money(p.alt) + "</td>" + '<td class="c-r"><b>' + signed(p.save) + "</b>" + (p.altMiss ? '<small class="r-nil">' + p.altMiss + " بلا سعر</small>" : "") + '</td><td class="c-r">' + (p.car ? signed(p.save / (p.car - p.altMiss || 1)) : '<span class="a-z">—</span>') + "</td></tr>"),
         foot: '<tr><td></td><td>الإجمالي</td><td class="c-r">' + T.carA + '</td><td></td><td class="c-r">' + pct(T.carA, T.acts) + '%</td><td class="c-r">' + fm2(T.carSum) + '</td><td class="c-r">' + fm2(T.alt) + '</td><td class="c-r">' + signed(T.save) + '</td><td class="c-r">' + (T.carA ? signed(T.save / (T.carA - T.altMiss || 1)) : "—") + "</td></tr>" });
@@ -169,11 +197,11 @@ const ACT = (() => {
     if (X.costMonths) costGrp("التكلفة حسب الشهر", C.months, "الشهر");
     if (X.prices) {
       const used = [...new Set(R.items.map(it => it.v.city).filter(c => c && c !== DAMANHOUR))].sort((a, b) => (TL.latest(st.prices[b]) ?? -1) - (TL.latest(st.prices[a]) ?? -1));
-      B.push({ t: "table", title: "الأسعار المستخدمة في الحساب", sub: "سعر الاتجاه الواحد للمدن الواردة في هذا التقرير · " + PRICE_TAG,
+      B.push({ t: "table", title: "الأسعار المستخدمة في الحساب", sub: "سعر الاتجاه الواحد · " + PRICE_TAG,
         head: '<tr><th class="c-n">م</th><th>المدينة</th><th class="c-r">السعر (اتجاه)</th><th class="c-r">ذهاب وعودة</th><th class="c-r">المسافة كم</th><th>بدل سفر بالسيارة</th></tr>',
         rows: used.map((c, i) => '<tr><td class="c-n">' + (i + 1) + "</td><td>" + esc(c) + '</td><td class="c-r">' + (st.prices[c] == null ? "غير محدد" : TL.label(st.prices[c], fm2)) + '</td><td class="c-r">' + (TL.latest(st.prices[c]) == null ? "—" : fm2(TL.latest(st.prices[c]) * 2)) + '</td><td class="c-r">' + (st.km[c] == null ? "—" : TL.label(st.km[c], fm)) + "</td><td>" + (st.allowMode === "city" && TL.dated(st.allow[c]) ? TL.label(st.allow[c], x => x ? "يستحق" : "لا") : ENG.isFar(c) ? "يستحق" : "لا") + "</td></tr>"), foot: "" });
       const pu = pairsUsed(R);
-      if (pu.length) B.push({ t: "table", title: "الخطوط بين المدن المستخدمة", sub: "سعر الاتجاه الواحد بين مدينتين في الأيام متعددة المدن · " + PRICE_TAG,
+      if (pu.length) B.push({ t: "table", title: "الخطوط بين المدن المستخدمة", sub: "سعر الاتجاه الواحد · " + PRICE_TAG,
         head: '<tr><th class="c-n">م</th><th>الخط</th><th class="c-r">السعر (اتجاه)</th><th>الحالة</th></tr>',
         rows: pu.map(([k, n, e], i) => '<tr><td class="c-n">' + (i + 1) + "</td><td>" + esc(k.split("|").join(" ↔ ")) + '</td><td class="c-r">' + (n == null ? "—" : TL.label(n, fm2)) + "</td><td>" + (e ? "تقديري" : "محدد") + "</td></tr>"), foot: "" });
     }
@@ -324,9 +352,9 @@ const ACT = (() => {
       '<div class="rp-sec"><h4>النطاق</h4><div class="seg a-scopes" id="ac-scope">' + SCOPES.map(([k, l]) => '<button type="button" data-sc="' + k + '">' + l + "</button>").join("") + '</div><p class="note sm" id="ac-scope-d"></p></div>' +
       '<div class="rp-sec"><h4>النشاط <button type="button" class="lnk" data-all="a">الكل</button></h4><div class="a-opts">' + secList("a") + "</div></div>" +
       '<div class="rp-sec"><h4>التكلفة · بالأسعار الحالية <button type="button" class="lnk" data-all="c">الكل</button></h4><div class="a-opts">' + secList("c") + "</div></div>" +
-      '<div class="rp-sec"><h4>الشكل</h4><label class="fl"><span>عنوان التقرير</span><input class="txt" id="ac-title"></label><label class="toggle"><input type="checkbox" id="ac-ar"><span class="sw"></span>أرقام عربية (١٢٣)</label></div></aside>';
+      '<div class="rp-sec"><h4>الشكل</h4><label class="fl"><span>عنوان التقرير</span><input class="txt" id="ac-title"></label><label class="toggle"><input type="checkbox" id="ac-ch"><span class="sw"></span>رسوم بيانية (الاتجاه الشهري، أيام الأسبوع)</label><label class="toggle"><input type="checkbox" id="ac-ar"><span class="sw"></span>أرقام عربية (١٢٣)</label></div></aside>';
     const m = UI.modal("تقرير النشاط", '<div class="rp">' + side + '<div class="rp-prev"><div class="rp-bar"><span id="ac-info" class="mut sm"></span><span class="row"><button type="button" class="icon-btn sm" data-z="-1" aria-label="تصغير">−</button><button type="button" class="icon-btn sm" data-z="1" aria-label="تكبير">+</button></span></div><div class="rp-scroll"><div id="ac-pages" class="rp-pages"></div></div></div></div>',
-      '<span class="ft-note mut sm">الزيارات والأنشطة أولاً · التكلفة ملاحظة بالأسعار الحالية</span><button class="btn" id="ac-xl">' + icons.sheet + 'Excel</button><button class="btn solid" id="ac-go">' + icons.print + "طباعة / PDF</button>", { cls: "xl", onClose: () => removeEventListener("resize", fit), sub: "تقرير مُجمّع قابل للتخصيص" });
+      '<span class="ft-note mut sm">التكلفة بالأسعار الحالية</span><button class="btn" id="ac-xl">' + icons.sheet + 'Excel</button><button class="btn solid" id="ac-go">' + icons.print + "طباعة / PDF</button>", { cls: "xl", onClose: () => removeEventListener("resize", fit), sub: "تقرير مُجمّع قابل للتخصيص" });
     const pagesEl = m.querySelector("#ac-pages");
     let zoom = .6;
     const fit = () => { const w = m.querySelector(".rp-scroll").clientWidth - 24; zoom = Math.max(.3, Math.min(1, w / (210 * 3.78))); pagesEl.style.setProperty("--z", zoom); };
@@ -336,7 +364,7 @@ const ACT = (() => {
       const R = resultFor(o.scope);
       q("#ac-scope-d").textContent = (o.scope === "view" ? (IO.scopeLabel(true) || "بدون تصفية إضافية") + " · " : o.scope === "period" ? "يتجاهل التصفية ويحترم الفترة · " : "كل البيانات المحمّلة · ") + R.visits.length + " زيارة · " + R.items.length + " نشاط";
       m.querySelectorAll("[data-sec]").forEach(i => i.checked = !!o.sections[i.dataset.sec]);
-      q("#ac-ar").checked = o.arabic; q("#ac-title").value = o.title;
+      q("#ac-ar").checked = o.arabic; q("#ac-ch").checked = !!o.charts; q("#ac-title").value = o.title;
     };
     let tok = 0;
     const refresh = UI.debounce(async () => {
@@ -358,6 +386,7 @@ const ACT = (() => {
       const t = e.target;
       if (t.dataset.sec) o.sections[t.dataset.sec] = t.checked;
       else if (t.id === "ac-ar") o.arabic = t.checked;
+      else if (t.id === "ac-ch") o.charts = t.checked;
       refresh();
     });
     q("#ac-title").addEventListener("input", () => { o.title = q("#ac-title").value; refresh(); });

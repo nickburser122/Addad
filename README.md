@@ -2,6 +2,13 @@
 
 Works out travel allowances (بدلات المرور) from the inspection-visits Excel sheet and produces visit-activity reports. Plain JS, no libraries, runs entirely in the browser.
 
+## Activity report
+- Concise, neutral wording throughout; section headings ruled, KPIs in a single strip, totals bolded with tabular figures.
+- Optional charts toggle (`رسوم بيانية`, saved in `addad3.act`, off by default). Only two, and each one appears only when it has enough data to say something:
+  - Monthly trend: individual activities per month, split by car / no car, with the peak and the monthly average. Shown when there are 2+ months.
+  - Weekday distribution: visits per weekday, with the busiest day and its share. Shown when there are 5+ working days.
+- Charts are print-only HTML/CSS, so they paginate with the same engine as the tables.
+
 ## Counting model
 - **Activity (نشاط فردي):** one person on one sheet row. Every row produces one activity per person in it, even when the place, day and purpose repeat. Amounts, car use and exclusions are tracked per activity.
 - **Visit (زيارة):**
