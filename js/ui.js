@@ -167,7 +167,7 @@ const UI = (() => {
     };
     paint();
     let q = "", hl = 0;
-    const list = () => { const nq = NZ(q); return opts().filter(o => !nq || NZ(o.l).includes(nq)); };
+    const list = () => { const nq = NZ(q), matches = searchMatch(nq); return opts().filter(o => !nq || matches(NZ(o.l))); };
     const draw = () => {
       const p = popBody();
       if (!p) return;
@@ -228,7 +228,7 @@ const UI = (() => {
       const p = open(btn, (searchable ? '<div class="dd-sw">' + icons.search + '<input class="dd-search" type="search" placeholder="اكتب للتصفية…"></div>' : "") + '<div class="dd-list" role="listbox"></div>', { cls: "dd-pop", title: cfg.label || cfg.placeholder });
       if (!p) return;
       const box = p.querySelector(".dd-list");
-      const list = () => { const nq = NZ(q); return opts().filter(o => !nq || NZ(o.l).includes(nq)); };
+      const list = () => { const nq = NZ(q), matches = searchMatch(nq); return opts().filter(o => !nq || matches(NZ(o.l))); };
       const draw = () => { const L = list(); hl = Math.max(0, Math.min(hl, L.length - 1)); box.innerHTML = L.map((o, i) => '<div class="dd-opt single' + (i === hl ? " hl" : "") + '" role="option" aria-selected="' + (o.v === val) + '" data-i="' + i + '"><span class="tick">' + icons.check + '</span><span class="t">' + esc(o.l) + "</span>" + (o.sub != null ? '<span class="sub">' + esc(o.sub) + "</span>" : "") + "</div>").join("") || '<div class="dd-empty">لا نتائج</div>'; box.querySelector(".hl")?.scrollIntoView({ block: "nearest" }); };
       draw(); place();
       const pick = o => { if (!o) return; val = o.v; paint(); close(); btn.focus({ preventScroll: true }); cfg.onChange(val); };

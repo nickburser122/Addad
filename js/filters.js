@@ -139,7 +139,8 @@ const FILTERS = (() => {
     const nq = NZ(q);
     if (!nq) return [];
     const out = [];
-    const add = (kind, label, v, l, sub) => { const z = NZ(l); if (z.includes(nq)) out.push({ kind, label, v, l, sub, rank: z.startsWith(nq) ? 0 : z.split(" ").some(w => w.startsWith(nq)) ? 1 : 2 }); };
+    const matches = searchMatch(nq);
+    const add = (kind, label, v, l, sub) => { const z = NZ(l); if (matches(z)) out.push({ kind, label, v, l, sub, rank: z.startsWith(nq) ? 0 : z.split(" ").some(w => w.startsWith(nq)) ? 1 : 2 }); };
     for (const g of GROUPS) g.opts().forEach(o => add(g.k, g.l, o.v, o.l, o.n ? o.n + " زيارة" : ""));
     Object.keys(ENG.M.meta.months).sort().reverse().forEach(k => add("months", "شهر", k, UI.mlabel(k), ENG.M.meta.months[k].n + " زيارة"));
     const order = { people: 0, purp: 1, ents: 2, cities: 3, months: 4 };
@@ -201,7 +202,8 @@ const FILTERS = (() => {
     const box = p.querySelector(".dd-list");
     const draw = () => {
       const nq = NZ(q), sel = new Set(S.filters[g.k]);
-      const L = all().filter(o => !nq || NZ(o.l).includes(nq));
+      const matches = searchMatch(nq);
+        const L = all().filter(o => !nq || matches(NZ(o.l)));
       box.innerHTML = L.length ? L.map(o => '<div class="dd-opt' + (!o.c && !sel.has(o.v) ? " zero" : "") + '" role="option" aria-selected="' + sel.has(o.v) + '" data-v="' + esc(o.v) + '"><span class="tick">' + icons.check + '</span><span class="t">' + esc(o.l) + '</span><span class="sub">' + o.c + "</span></div>").join("") : '<div class="dd-empty">لا نتائج</div>';
       p.querySelector(".dd-count").textContent = sel.size ? sel.size + " محدد" : "بلا تحديد = الكل";
     };

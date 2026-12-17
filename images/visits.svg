@@ -1,0 +1,17 @@
+<svg viewBox="0 0 320 178" xmlns="http://www.w3.org/2000/svg">
+<ellipse cx="159" cy="159" rx="109" ry="5" fill="#284ec8" opacity=".11"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M89 126C9 123 20 57 59 73S76 104 64 92 81 38 130 61M195 84C250 163 319 101 264 81" stroke="#7392fb" stroke-dasharray="4 6" stroke-width="2"/>
+<g stroke="#173479" stroke-width="2.5">
+<g transform="rotate(-10 146 90)"><rect x="98" y="21" width="96" height="125" rx="10" fill="#92afff"/><rect x="105" y="22" width="89" height="124" rx="8" fill="#d6e4ff"/></g>
+<g transform="rotate(7 158 85)"><path d="M119 15h65l26 26v93a9 9 0 0 1-9 9h-82a9 9 0 0 1-9-9V24a9 9 0 0 1 9-9Z" fill="#fff"/><path d="M184 15v19q0 7 7 7h19Z" fill="#95b3ff"/><path d="M125 34h36" stroke="#3062f4" stroke-width="6"/><path d="M125 45h23" stroke="#b8cbff" stroke-width="4"/>
+<rect x="124" y="57" width="72" height="58" rx="3" fill="#eef4ff" stroke="#8eaaf1" stroke-width="1.5"/><path d="M124 71h72V58h-72Z" fill="#3d69fa" stroke="none"/><path d="M124 85h72m-72 15h72m-50-29v44m25-44v44" stroke="#9bb6f9" stroke-width="1.6"/></g>
+<path d="M254 83s-21-21-21-36a21 21 0 1 1 42 0c0 15-21 36-21 36Z" fill="#ffbf35"/><circle cx="254" cy="47" r="8" fill="#fff"/>
+<path d="M66 140v-13q0-10 9-13l16-5 18-23q5-6 15-6h40q11 0 17 6l24 23 23 6q11 3 11 13v14H66Z" fill="#396bff"/>
+<path d="M104 108l14-18q2-2 7-2h17v20ZM151 88h14q6 0 10 4l17 16h-41Z" fill="#eff9ff"/><path d="M132 89l-14 18m56-14-11 14" stroke="#badbff" stroke-width="4"/>
+<path d="M68 120h10a5 5 0 0 1 0 10H66Z" fill="#ff735c"/><path d="M237 122h-13q-6 0-3 5l4 4h14Z" fill="#ffdc66"/>
+<path d="M68 137h169q6 0 6 5t-6 5H68q-6 0-6-5t6-5Z" fill="#2146be"/>
+<path d="M131 116h8m39 0h8" stroke="#edf4ff"/>
+<g fill="#172f68"><circle cx="99" cy="143" r="16"/><circle cx="205" cy="143" r="16"/></g><g fill="#e3edff"><circle cx="99" cy="143" r="8"/><circle cx="205" cy="143" r="8"/></g></g>
+<path d="M53 40h14m-7-7v14m215 87h10m-5-5v10" stroke="#3c67f5" stroke-width="3"/><path d="m218 9 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z" fill="#ffbd31"/><circle cx="299" cy="66" r="3" fill="#90afff"/><circle cx="37" cy="137" r="3" fill="#ffbe35"/>
+</g></svg>

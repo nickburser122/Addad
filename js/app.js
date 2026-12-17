@@ -32,6 +32,13 @@ function loadStore() {
       if (v < 10 && S.settings.people["شلتوت"]) S.settings.people["شلتوت"].cls = 1;
       S.settings.exceptions = S.settings.exceptions.map(x => ({ ...x, name: entityRuleName(x.name) }));
       TL.sanitize(S.settings);
+      if (v < 12) {
+        for (const [city, old] of CITY_DEFS) if (S.settings.prices[city] === old) S.settings.prices[city] = datedPrice(city,old);
+        for (const [source, name] of [['دمنهور قوي عاملة','دمنهور الشاملة'],['ادارة المنطقة الثانية','المنطقة الثانية']]) {
+          const rule = S.settings.exceptions.find(x => NZ(x.name) === NZ(source));
+          if (rule) S.settings.exceptions = addException(S.settings.exceptions,name,rule.count);
+        }
+      }
       if (v < base.v) saveSettings();
     } else S.settings = base;
   } catch (e) { S.settings = base; }
@@ -42,7 +49,7 @@ function loadStore() {
   try {
     const u = JSON.parse(localStorage.getItem(KEY.ui) || "null");
     if (u) {
-      S.tab = ["dash", "visits", "people", "prices"].includes(u.tab) ? u.tab : "dash";
+      S.tab = ["dash", "visits", "people", "prices", "cars", "ranking"].includes(u.tab) ? u.tab : "dash";
       S.pview = ["table", "statement", "ledger"].includes(u.pview) ? u.pview : "table";
       S.vsort = u.vsort || "d-desc";
       S.advOpen = u.advOpen ?? null;
@@ -70,7 +77,7 @@ function applyTheme() {
   const t = S.theme === "system" ? (darkMq.matches ? "dark" : "light") : S.theme;
   document.documentElement.dataset.theme = t;
   const tc = document.querySelector('meta[name="theme-color"]');
-  if (tc) tc.content = t === "dark" ? "#15171a" : "#f4f2ee";
+  if (tc) tc.content = t === "dark" ? "#111827" : "#ffffff";
   const b = document.getElementById("theme-btn");
   if (b) { b.innerHTML = UI.icons[S.theme === "system" ? "auto" : S.theme === "dark" ? "moon" : "sun"]; b.title = { system: "المظهر: تلقائي", dark: "المظهر: داكن", light: "المظهر: فاتح" }[S.theme]; b.setAttribute("aria-label", b.title); }
 }
@@ -116,7 +123,7 @@ function renderTop() {
   document.getElementById("file-info").title = has ? S.file + " · «" + S.sheet + "»" : "";
   const ic = UI.icons;
   document.getElementById("top-actions").innerHTML = (has
-    ? '<button class="btn sm" id="act-rep">' + ic.report + '<span>تقرير النشاط</span></button><button class="btn sm solid" id="act-pdf">' + ic.pdf + '<span>الكشوف</span></button><button class="btn sm" id="act-more" aria-haspopup="menu" aria-label="المزيد">' + ic.more + "<span>المزيد</span></button>"
+    ? '<button class="btn sm" id="act-rep" aria-label="تقرير النشاط">' + ic.report + '<span>تقرير النشاط</span></button><button class="btn sm solid" id="act-pdf" aria-label="الكشوف">' + ic.pdf + '<span>الكشوف</span></button><button class="btn sm" id="act-more" aria-haspopup="menu" aria-label="المزيد">' + ic.more + "<span>المزيد</span></button>"
     : '<button class="btn sm" id="act-tpl">' + ic.dl + "<span>القالب</span></button>") + '<button class="icon-btn" id="theme-btn"></button>';
   const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
   on("act-pdf", () => REPORT.dialog());
@@ -140,7 +147,7 @@ function renderTabs(has) {
   tabs.classList.toggle("hidden", !has);
   if (!has) { tabs.innerHTML = ""; return; }
   const unk = Object.values(ENG.M.meta.unknown).filter(o => !o.city).length + ENG.M.meta.pend;
-  const T = [["dash", "المؤشرات"], ["visits", "الزيارات", ENG.M.visits.length], ["people", "الأفراد", Object.keys(ENG.M.meta.people).length], ["prices", "الإعدادات", unk || null, unk ? "warn" : ""]];
+  const T = [["dash", "المؤشرات"], ["visits", "الزيارات", ENG.M.visits.length], ["people", "الأفراد", Object.keys(ENG.M.meta.people).length], ["prices", "الإعدادات", unk || null, unk ? "warn" : ""], ["cars", "زيارات السيارة"], ["ranking", "ترتيب الأفراد"]];
   if (!tabs.querySelector(".tab-ink")) {
     tabs.innerHTML = T.map(([k], i) => '<button class="tab" role="tab" data-tab="' + k + '" title="Alt+' + (i + 1) + '"></button>').join("") + '<span class="tab-ink" aria-hidden="true"></span>';
     tabs.onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
@@ -185,7 +192,7 @@ function renderView() {
   const v = document.getElementById("view");
   v.onclick = null;
   if (!ENG.M.visits.length) return VIEWS.welcome(v);
-  const fn = { dash: VIEWS.dash, visits: VIEWS.visits, people: VIEWS.people, prices: VIEWS.prices }[S.tab] || VIEWS.dash;
+  const fn = { dash: VIEWS.dash, visits: VIEWS.visits, people: VIEWS.people, prices: VIEWS.prices, cars: VISIT_STATS.cars, ranking: VISIT_STATS.ranking }[S.tab] || VIEWS.dash;
   fn(v);
 }
 
@@ -220,11 +227,12 @@ document.addEventListener("keydown", e => {
   if (mod && is("o", "KeyO")) { e.preventDefault(); document.getElementById("file-input").click(); return; }
   if (mod && is("p", "KeyP") && ENG.M.visits.length) { e.preventDefault(); REPORT.dialog(); return; }
   if (mod && !e.shiftKey && is("r", "KeyR") && ENG.M.visits.length) { e.preventDefault(); ACT.dialog(); return; }
-  const dg = /^Digit([1-4])$/.exec(code) || /^([1-4])$/.exec(key);
-  if (e.altKey && !mod && dg && ENG.M.visits.length) { e.preventDefault(); setTab(["dash", "visits", "people", "prices"][+dg[1] - 1]); }
+  const dg = /^Digit([1-6])$/.exec(code) || /^([1-6])$/.exec(key);
+  if (e.altKey && !mod && dg && ENG.M.visits.length) { e.preventDefault(); setTab(["dash", "visits", "people", "prices", "cars", "ranking"][+dg[1] - 1]); }
 });
 addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 8), { passive: true });
 
+if (location.protocol === 'https:' && 'serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./offline.js').catch(() => {}));
 loadStore();
 applyTheme();
 rebuild();

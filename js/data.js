@@ -1,20 +1,34 @@
 const NZ = s => String(s == null ? "" : s)
-  .replace(/[\u064B-\u065F\u0670\u0640\u200e\u200f\u00a0]/g, " ")
+  .normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640\u200b-\u200f\u061c\ufeff]/g, '')
+  .replace(/[٠-٩۰-۹]/g, d => d.charCodeAt(0) & 15).replace(/ک/g, 'ك').replace(/ی/g, 'ي')
+  .replace(/[،؛:ـ_]+/g, ' ')
   .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
   .replace(/[()\[\]"'.]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 const DAMANHOUR = "دمنهور";
 const BRANCH_SERVICE = "من الفرع الي الموقف";
-const ENTITY_ALIASES = new Map([
-  ["دمنهور الشاملة", "دمنهور قوي عاملة"],
-  ["عيادة دمنهور الشاملة", "دمنهور قوي عاملة"],
-  ["عيادة دمنهور قوي عاملة", "دمنهور قوي عاملة"],
-  ["المنطقة الاولي", "ادارة المنطقة الاولي"],
-  ["المنطقة الثانية", "ادارة المنطقة الثانية"],
-  ["المنطقة الثالثة", "ادارة المنطقة الثالثة"],
-  ["ايتاي البارود", "ايتاي البارود قوي عاملة"]
-].map(([a, b]) => [NZ(a), b]));
-const entityName = s => ENTITY_ALIASES.get(NZ(s)) || s;
+const entityName = s => s;
+const tokens = s => NZ(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const oneEdit = (a,b) => {
+  if (a === b) return true;
+  if (Math.min(a.length,b.length) < 5 || Math.abs(a.length-b.length)>1 || /\d/.test(a+b)) return false;
+  if (a.length < b.length) [a,b] = [b,a];
+  let i = 0;
+  while (i < b.length && a[i] === b[i]) i++;
+  if (a.length !== b.length) return a.slice(i+1) === b.slice(i);
+  return a.slice(i+1) === b.slice(i+1) || (a[i] === b[i+1] && a[i+1] === b[i] && a.slice(i+2) === b.slice(i+2));
+};
+const searchMatch = query => {
+  const terms = tokens(query), cache = new Map();
+  return text => {
+    if (text.includes(query)) return true;
+    if (!cache.has(text)) {
+      const words = tokens(text);
+      cache.set(text, terms.length > 0 && (words.join('').includes(terms.join('')) || terms.every(t => words.some(w => w.includes(t) || oneEdit(t,w)))));
+    }
+    return cache.get(text);
+  };
+};
 const entityKey = s => NZ(entityName(s));
 const locationNumber = v => {
   const s = String(v ?? "").trim().replace(/[٠-٩۰-۹]/g, d => d.charCodeAt(0) & 15);
@@ -26,7 +40,7 @@ const entityOverrides = st => {
   for (const [k, o] of Object.entries(st.entities || {})) if (entityKey(k) === k) out[k] = { ...out[k], ...o };
   return out;
 };
-const entityRuleName = s => /دمنهور الشامله/.test(NZ(s)) ? "دمنهور قوي عاملة" : entityName(s ?? "");
+const entityRuleName = s => s ?? "";
 const onlyPaidVisits = f => f.amt?.length === 1 && f.amt[0] === "pos";
 
 const TARIFF = [["حوش عيسى", 18], ["النوبارية", 28], ["أبو المطامير", 27], ["الكوم الأخضر", 17], ["نبية وخلص", 11.5], ["زاوية غزال", 10.5], ["سحالي", 7], ["المسين", 11.5], ["الشوكة الحاجر (أبو الشقاف)", 17], ["الشوكة", 11.5], ["البرنوجي", 12.75], ["محطة الحرية", 11.5], ["نشتال", 8], ["طرايا بابا", 9], ["الإبراهيمية", 7], ["كفران حميديه", 11.5], ["المصافيف", 9], ["الزمانية", 11.5], ["الصدارة", 11.5], ["كفر سنطيس", 9], ["منية عطية", 8], ["دسونس أم دينار", 7], ["سنطيس", 9], ["القاهرة", 8.5], ["إيتاي البارود", 18], ["رشيد", 34.5], ["الإسكندرية", 31], ["طنطا", 34.5], ["كفر الدوار", 20.5], ["أبو حمص", 13.5], ["كوم حمادة", 23], ["الدلنجات", 18], ["بدر", 35.5], ["الدكر", 23], ["أفنية", 23], ["المحمودية", 18], ["دسوق", 16], ["شبراخيت", 18], ["لقانة", 12.75], ["فرنوي", 10], ["السكة أبو هواش", 10], ["البيضا", 7], ["الخلايلة", 7], ["نظارة سماديس", 11.5], ["المدير", 9], ["المنشية", 7], ["عبد الجليل", 7], ["الخمسين", 7], ["فورة", 20.5], ["سرسيس", 6.5], ["النقل الداخلي", 5]];
@@ -40,19 +54,19 @@ const CITY_DEFS = [
   ["النوبارية", 38, 65, true],
   ["بدر", 35.5, 68, true],
   ["رشيد", 34.5, 49.2, false],
-  ["الإسكندرية", 31, 61.3, true, ["اسكندرية", "اسكندريه"]],
+  ["الإسكندرية", 31, 61.3, true],
   ["كفر الشيخ", 31, 56.6, true],
   ["البيضا", 28, 40, false],
   ["قليشان", 24.25, 32, false],
-  ["إدكو", 23, 40.5, false, ["ادكو"]],
+  ["إدكو", 23, 40.5, false],
   ["كوم حمادة", 23, 39.7, false],
-  ["إدفينا", 23, 33, false, ["ادفينا"]],
+  ["إدفينا", 23, 33, false],
   ["أبو المطامير", 22, 38.2, false],
   ["كفر الدوار", 20.5, 36.7, false],
   ["شبراخيت", 18, 34, false],
-  ["إيتاي البارود", 18, 33, false, ["ايتاي"]],
+  ["إيتاي البارود", 18, 33, false],
   ["الدلنجات", 18, 26.6, false],
-  ["حوش عيسى", 18, 25.8, false, ["حوش عيسي"]],
+  ["حوش عيسى", 18, 25.8, false],
   ["المحمودية", 18, 24, false],
   ["الرحمانية", 16, 25, false],
   ["أبو حمص", 13.5, 21, false],
@@ -67,14 +81,18 @@ const ZERO_ENTITIES = ["ادارة الفرع", "الملحق", "الشئون ا
 const TARIFF_MAP = Object.fromEntries(TARIFF.map(([n, p]) => [NZ(n), p]));
 const CITY_FORMS = (() => {
   const o = {};
-  for (const [c, , , , forms] of CITY_DEFS) o[c] = [c, ...(forms || [])];
+  for (const [c] of CITY_DEFS) {
+    const words = tokens(c), first = words[0];
+    o[c] = [...new Set([c, NZ(c).replace(/^ال/, ''), words.join('')])];
+    if (words.length > 1 && first.length >= 5 && CITY_DEFS.filter(([n]) => tokens(n)[0] === first).length === 1) o[c].push(first);
+  }
   o[DAMANHOUR] = [DAMANHOUR];
   return o;
 })();
 const pairKey = (a, b) => [a, b].sort().join("|");
 const canonCity = s => {
   const k = NZ(s);
-  for (const [c, forms] of Object.entries(CITY_FORMS)) if (forms.some(f => NZ(f) === k)) return c;
+  for (const [c, forms] of Object.entries(CITY_FORMS)) if (forms.some(f => NZ(f) === k || tokens(f).join('') === tokens(k).join(''))) return c;
   return s;
 };
 
@@ -246,7 +264,14 @@ const ENTITY_LIST = `هيئة التأمين الصحي|اخري|القاهرة
 نيابة شبين الكوم|نيابة|شبين الكوم
 نيابة كفر الدوار|نيابة|كفر الدوار
 نيابة كوم حمادة|نيابة|كوم حمادة
-مخازن ابو السيد|اخري|كفر الدوار`;
+مخازن ابو السيد|اخري|كفر الدوار
+المنطقة الاولي|الاولي|كفر الدوار|101
+المنطقة الثانية|التانية|دمنهور|103
+المنطقة الثالثة|الثالثة|ايتاي البارود|102
+ايتاي البارود|الثالثة|ايتاي البارود|102
+دمنهور الشاملة|التانية|دمنهور|103
+عيادة دمنهور الشاملة|التانية|دمنهور|103
+عيادة دمنهور قوي عاملة|التانية|دمنهور|103`;
 
 const ENTITY_INFO = (() => {
   const o = {};
@@ -297,11 +322,13 @@ const TL = (() => {
 
 const DEFAULT_PEOPLE = { "اباظة": 1, "لبنى": 1, "أماني": 1, "غادة": 1, "شوقي": 2, "شلتوت": 1, "هنداوي": 1, "أديب": 1, "صبحي": 1 };
 
+const DEC_RATES = { 'القاهرة':94, 'وادي النطرون':96, 'شبين الكوم':59, 'النوبارية':42, 'بدر':39.5, 'رشيد':38, 'الإسكندرية':34.5, 'كفر الشيخ':50, 'البيضا':31.75, 'قليشان':27, 'إدكو':25.5, 'كوم حمادة':25.5, 'إدفينا':25.5, 'أبو المطامير':24.5, 'كفر الدوار':22.75, 'شبراخيت':20, 'إيتاي البارود':20, 'الدلنجات':20, 'حوش عيسى':20, 'المحمودية':20, 'الرحمانية':17.75, 'أبو حمص':15, 'شرنوب':12.75 };
+const datedPrice = (city,price) => [{to:'2026-12-09',v:price},{from:'2026-12-10',v:DEC_RATES[city]}];
 const DEFAULT_SETTINGS = {
-  v: 11,
+  v: 12,
   entities: {},
   org: { name: "الهيئة العامة للتأمين الصحي", branch: "فرع البحيرة", title: "كشف بدلات الانتقال والسفر", signs: ["المختص", "المراجع", "مدير الإدارة"] },
-  prices: Object.fromEntries(CITY_DEFS.map(d => [d[0], d[1]])),
+  prices: Object.fromEntries(CITY_DEFS.map(([c,p]) => [c,datedPrice(c,p)])),
   km: { ...CITY_KM },
   allow: { ...CITY_ALLOW },
   allowMode: "city",
@@ -321,7 +348,7 @@ const DEFAULT_SETTINGS = {
   servicePrice: SERVICE_TARIFF,
   serviceDefault: 2,
   exceptionsOn: true,
-  exceptions: [{ name: "دمنهور قوي عاملة", count: 4 }, { name: "دمنهور مسائي", count: 4 }, { name: "ادارة المنطقة الثانية", count: 4 }],
+  exceptions: [{ name: "دمنهور الشاملة", count: 4 }, { name: "المنطقة الثانية", count: 4 }, { name: "دمنهور قوي عاملة", count: 4 }, { name: "دمنهور مسائي", count: 4 }, { name: "ادارة المنطقة الثانية", count: 4 }],
   people: Object.fromEntries(Object.entries(DEFAULT_PEOPLE).map(([k, v]) => [NZ(k).replace(/^ال/, ""), { name: k, cls: v }])),
   defaultClass: 3,
   entityCity: {},

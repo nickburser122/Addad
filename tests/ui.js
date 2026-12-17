@@ -48,13 +48,17 @@ if (require.main === module) {
     check("migration: شلتوت first class", A.T.S.settings.people["شلتوت"].cls, 1);
     check("migration: settings version bumped", JSON.parse(A.w.localStorage.getItem("addad2.settings")).v, A.T.S.settings.v);
     check("defaults: merge and hide-zero are on", [A.T.S.settings.mergeTrips, A.T.S.settings.hideZero], [true, true]);
-    for (const [tab, pv] of [["dash"], ["visits"], ["people", "table"], ["people", "statement"], ["people", "ledger"], ["prices"]]) {
+    for (const [tab, pv] of [["dash"], ["visits"], ["people", "table"], ["people", "statement"], ["people", "ledger"], ["cars"], ["ranking"], ["prices"]]) {
       const el = await A.go(tab, pv);
       check("renders " + tab + (pv ? "/" + pv : ""), el.innerHTML.length > 200, true);
     }
 
     const city = A.T.ENG.M.items.find(it => it.v.city && it.v.city !== "دمنهور" && !it.p.car && it.raw.some(l => l.kind === "travel"));
     const d = city.v.d, c = city.v.city;
+    const periods = A.T.S.settings.prices[c];
+    check('two default city rates', periods.length, 2);
+    A.T.S.settings.prices[c] = A.T.TL.at(periods,d);
+    A.T.rebuild();
     await A.go("prices");
     const btn = A.$('.tl-btn[data-tl="prices:' + c + '"]');
     check("city price has a timeline button", !!btn, true);
@@ -185,7 +189,8 @@ if (require.main === module) {
     check("display toggle saves the option", JSON.parse(C.w.localStorage.getItem("addad2.settings")).hideZero, false);
 
     const opt = C.T.IO.settingsSheets().find(x => x.name === "خيارات");
-    check("options sheet is exported", !!opt && opt.rows.length === 7, true);
+    const ver = opt && opt.rows.find(r => r[0] === "إصدار الإعدادات");
+    check("options sheet is exported (header + 7 switches + version row)", !!opt && opt.rows.length === 9 && +ver[1] === C.T.S.settings.v, true);
     const target = JSON.parse(JSON.stringify(C.T.S.settings));
     target.mergeTrips = true;
     const flip = opt.rows.map(r => r[0] === "دمج خط السير في بند واحد" ? [r[0], false] : r);

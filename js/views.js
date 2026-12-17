@@ -20,8 +20,20 @@ const VIEWS = (() => {
   });
 
   function welcome(v) {
-    v.innerHTML = '<section class="hero-drop"><button type="button" class="drop" id="drop-zone">' + UI.logo() + '<b>اسحب ملف المرور هنا</b><span>xlsx · csv</span><span class="btn solid">' + icons.upload + 'اختيار ملف</span></button>' +
-      '<div class="row center"><button class="btn" id="w-tpl">' + icons.dl + 'القالب</button><button class="btn ghost" id="w-demo">' + icons.spark + "بيانات تجريبية</button></div></section>";
+    const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m6-6-6 6 6 6"/></svg>';
+    v.innerHTML = `<section class="import-sheet">
+      <button type="button" id="drop-zone" class="file-zone">
+        <img src="images/visits.svg" width="320" height="178" alt="">
+        <b>اسحب ملف المرور هنا</b>
+        <span class="formats" dir="ltr">XLSX <i>·</i> XLSM <i>·</i> CSV <i>·</i> TSV <i>·</i> TXT</span>
+        <span class="btn solid">${icons.upload}اختيار ملف</span>
+      </button>
+      <div class="alternatives">
+        <button id="w-tpl"><span>${icons.sheet}</span><b>تحميل القالب<small>ملف فارغ لإدخال الزيارات</small></b>${icons.dl}</button>
+        <button id="w-demo"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19V5m0 14h18M8 14v-3m5 3V5m5 9V8"/></svg></span><b>بيانات تجريبية<small>عرض نموذج للكشوف والتقارير</small></b>${arrow}</button>
+      </div>
+      <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>تتم معالجة الملفات على جهازك فقط</p>
+    </section>`;
     v.querySelector("#drop-zone").onclick = () => document.getElementById("file-input").click();
     v.querySelector("#w-tpl").onclick = () => IO.template(false);
     v.querySelector("#w-demo").onclick = () => IO.demo();
@@ -396,7 +408,7 @@ const VIEWS = (() => {
     v.querySelector("#s-exadd").onclick = () => { st.exceptions.push({ name: "", count: 4 }); saveSettings(); prices(v); v.querySelectorAll("[data-exn]").forEach((i, n, a) => n === a.length - 1 && i.focus()); };
     v.querySelector("#s-zadd").onclick = () => { st.zeroEntities.push(""); saveSettings(); prices(v); v.querySelectorAll("[data-zn]").forEach((i, n, a) => n === a.length - 1 && i.focus()); };
     v.querySelector("#s-amode").onclick = e => { const b = e.target.closest("[data-m]"); if (b) { st.allowMode = b.dataset.m; redraw(); } };
-    const addCity = () => { const n = v.querySelector("#s-newcity").value.trim(); if (n && !(n in st.prices)) { st.prices[n] = null; st.km[n] = null; st.allow[n] = false; redraw(); } };
+    const addCity = () => { const n = canonCity(v.querySelector("#s-newcity").value.trim()); if (n && !(n in st.prices) && !Object.keys(st.prices).some(c => NZ(c) === NZ(n))) { st.prices[n] = null; st.km[n] = null; st.allow[n] = false; redraw(); } };
     v.querySelector("#s-addcity").onclick = addCity;
     v.querySelector("#s-newcity").onkeydown = e => { if (e.key === "Enter") addCity(); };
     const cityOpts = () => [{ v: DAMANHOUR, l: "دمنهور (داخلي)" }, ...Object.keys(st.prices).sort((a, b) => a.localeCompare(b, "ar")).map(c => ({ v: c, l: c }))];

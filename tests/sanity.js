@@ -20,7 +20,7 @@ const { ENG, DEFAULT_SETTINGS, ENTITY_INFO } = ctx;
 const clone = o => JSON.parse(JSON.stringify(o));
 ctx.S.settings = clone(DEFAULT_SETTINGS);
 const BLANK = { months: [], from: "", to: "", purp: [], car: [], zone: [], people: [], cities: [], types: [], ents: [], bands: [], amt: [], kinds: [], q: "" };
-const P = c => DEFAULT_SETTINGS.prices[c];
+const P = c => ctx.TL.at(DEFAULT_SETTINGS.prices[c],D);
 const CLS3 = 7.5, CLS12 = 10;
 
 function run(rows, patch = {}) {
@@ -48,6 +48,9 @@ function check(name, got, want) {
 }
 
 const KD = "كفر الدوار", AH = "أبو حمص", IT = "إيتاي البارود", MH = "المحمودية", AX = "الإسكندرية";
+check('cutover last old',ctx.TL.at(DEFAULT_SETTINGS.prices[KD],'2026-12-09'),20.5);
+check('cutover first new (10 Dec takes the revised rate)',ctx.TL.at(DEFAULT_SETTINGS.prices[KD],'2026-12-10'),22.75);
+check('diacritics and digits',ctx.NZ('إِدْكـو ٢'),ctx.NZ('ادكو 2'));
 const kdKey = ENG.resolve(ENT.kd1).city, ahKey = ENG.resolve(ENT.ah).city;
 check("resolver maps كفر الدوار", kdKey, KD);
 check("resolver maps أبو حمص", ahKey, AH);
@@ -430,7 +433,7 @@ for (const seed of [7, 99, 2026]) {
     const base = { pairs, allowMode: seed === 7 ? "km" : "city" };
     const exploded = {
       ...base,
-      prices: mapOf(DEFAULT_SETTINGS.prices, split),
+      prices: mapOf(DEFAULT_SETTINGS.prices, v => split(ctx.TL.at(v,D))),
       classAmount: mapOf(DEFAULT_SETTINGS.classAmount, split),
       carAllowance: mapOf(DEFAULT_SETTINGS.carAllowance, split),
       km: mapOf(DEFAULT_SETTINGS.km, split),
@@ -466,7 +469,7 @@ check("شلتوت is first class by default", DEFAULT_SETTINGS.people["شلتو�
   check("editing the location number splits the plan visit", R.visits.length, 2);
   R = run([row(D, "دمنهور الشاملة", "ميسرة", { g }), row(D, "المنطقة الثانية", "ميسرة", { g })]);
   check("former Damanhour name keeps service exception and shares building", [R.visits.length, R.total], [1, 4 * DEFAULT_SETTINGS.servicePrice]);
-  check("former Damanhour name displays the replacement", R.visits[0].ents.includes("دمنهور قوي عاملة"), true);
+  check("source entity display preserved", R.visits[0].ents.includes("دمنهور الشاملة"), true);
   R = run([row(D, "المنطقة الثالثة", "ميسرة", { g }), row(D, "ايتاي البارود قوي عاملة", "ميسرة", { g })]);
   check("third region shares the Itay building", [R.visits.length, R.total], [1, 2 * P(IT) + CLS3]);
   const departureRows = [row(D, ENT.kd1, "ميسرة"), row(D, ENT.ah, "ميسرة"), row(D, ENT.dmn, "غادة"), row(D, ENT.itay, "اباظة", { car: true })];

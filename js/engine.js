@@ -78,6 +78,7 @@ const ENG = (() => {
     let best = 0;
     for (const w of words) {
       if (c === w) return 1;
+      if (oneEdit(c.replace(/ /g,''),w.replace(/ /g,''))) best = Math.max(best,.9);
       if (c.startsWith(w) || c.endsWith(w)) best = Math.max(best, .8);
       else if (c.includes(w)) best = Math.max(best, .55);
     }
@@ -96,7 +97,7 @@ const ENG = (() => {
 
   const splitPeople = s => {
     const out = [], car = [];
-    const raw = String(s == null ? "" : s).replace(/\r?\n/g, "-");
+    const raw = String(s == null ? '' : s).normalize('NFKC').replace(/[\u0640\u064b-\u065f\u200b-\u200f]/g,'').replace(/[\r\n\t•ـ]+/g,'-').replace(/ +/g,' ');
     for (let x of raw.split(/\s*(?:[-–—,،\/+|&؛;]|\sو\s|\s+و(?=ال))\s*/)) {
       x = x.trim();
       if (!x) continue;
@@ -106,8 +107,9 @@ const ENG = (() => {
       if (/^(د|ا|أ|م|مهندس|دكتور|الدكتور|ا\.|د\.)$/.test(y)) continue;
       const nm = y.replace(/^(?:د\s*\/|د\.\s*|أ\s*\/|ا\s*\/|م\s*\/|دكتور\s+|الدكتور\s+|الدكتوره\s+|دكتوره\s+)/, "").trim();
       if (!nm) continue;
-      if (!out.includes(nm)) out.push(nm);
-      if (c && !car.includes(nm)) car.push(nm);
+      const display = out.find(n => personKey(n) === personKey(nm)) || nm;
+      if (!out.includes(display)) out.push(display);
+      if (c && !car.includes(display)) car.push(display);
     }
     return { names: out, car };
   };
@@ -359,6 +361,7 @@ const ENG = (() => {
     for (const [k, o] of Object.entries(overrides)) info[k] = { ...(info[k] || {}), ...o };
     const keys = Object.keys(info).sort((a, b) => b.length - a.length);
     const stripped = keys.map(k => [k, strip(k)]);
+    const joined = new Map(keys.map(k => [k,tokens(k).join('')]));
     const cache = new Map();
     return ent => {
       const k = entityKey(ent);
@@ -367,6 +370,11 @@ const ENG = (() => {
       const own = overrides[k];
       const cityOverride = st.entityCity?.[k] || Object.entries(st.entityCity || {}).find(([n]) => entityKey(n) === k)?.[1];
       let hit = info[k], how = hit ? "map" : "";
+      if (!hit && k.length >= 5) {
+        const target = tokens(k).join('');
+        const close = keys.filter(x => oneEdit(target,joined.get(x)));
+        if (close.length === 1) { hit = info[close[0]]; how = 'fuzzy'; }
+      }
       if (!hit) {
         const near = keys.find(x => x.length >= 5 && ((" " + k + " ").includes(" " + x + " ") || (k.length >= 5 && (" " + x + " ").includes(" " + k + " "))));
         if (near) { hit = info[near]; how = "near"; }
@@ -603,12 +611,13 @@ const ENG = (() => {
     const pk = {};
     for (const k of Object.keys(st.people)) pk[personKey(k)] = k;
     const map = new Map(), seen = new Map();
+    const rowKey = s => String(s ?? '').replace(/[\u064B-\u065F\u0670\u0640\u200e\u200f\u00a0]/g,' ').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[()\[\]"'.]/g,' ').replace(/\s+/g,' ').trim().toLowerCase();
     for (let ri = 0; ri < raw.length; ri++) {
       const r = raw[ri];
       const cat = purposeCat(r.g);
-      const ent = entityName(r.ent), ek = entityKey(ent), g = NZ(r.g);
+      const ent = entityName(r.ent), ek = entityKey(ent), g = rowKey(r.g);
       const oldCat = /خطه|مرور|دوري/.test(g) ? "plan" : cat;
-      let key = r.d + "|" + NZ(r.ent) + "|" + (oldCat === "plan" ? oldCat : g || oldCat);
+      let key = r.d + "|" + rowKey(r.ent) + "|" + (oldCat === "plan" ? oldCat : g || oldCat);
       const n = (seen.get(key) || 0) + 1; seen.set(key, n); if (n > 1) key += "#" + n;
       let v = map.get(key);
       if (!v) {
@@ -721,8 +730,8 @@ const ENG = (() => {
     if (types) tests.push(v => types.has(v.type));
     if (ents) tests.push(v => ents.has(v.ek));
     if (bands) tests.push(v => bands.has(v.band));
-    const q = NZ(f.q || "");
-    if (q) tests.push(v => v.s.includes(q));
+    const q = NZ(f.q || ""), matches = searchMatch(q);
+    if (q) tests.push(v => matches(v.s));
     const people = set(f.people);
     const car = set(f.car);
     const paidOnly = onlyPaidVisits(f), amt = paidOnly ? null : set(f.amt), kinds = set(f.kinds);
@@ -790,7 +799,7 @@ const ENG = (() => {
 
   function facets(f) {
     const pt = periodTest(f);
-    const q = NZ(f.q || "");
+    const q = NZ(f.q || ""), matches = searchMatch(q);
     const excl = S.excl && S.excl.length ? new Set(S.excl) : null;
     const sel = {};
     for (const k of FACET_KEYS) sel[k] = f[k] && f[k].length ? new Set(k === "ents" ? f[k].map(entityKey) : f[k]) : null;
@@ -800,7 +809,7 @@ const ENG = (() => {
     for (const it of M.items) {
       const v = it.v;
       if (pt && !pt(v)) continue;
-      if (q && !v.s.includes(q)) continue;
+      if (q && !matches(v.s)) continue;
       if (excl && excl.has(it.id)) continue;
       const vals = {};
       let miss = null, n = 0;

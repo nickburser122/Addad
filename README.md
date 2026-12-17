@@ -2,6 +2,16 @@
 
 Works out travel allowances (بدلات المرور) from the inspection-visits Excel sheet and produces visit-activity reports. Plain JS, no libraries, runs entirely in the browser.
 
+## Offline edition · settings 12
+
+Open `index.html` directly with the entire folder present. All fonts (Readex Pro, OFL), scripts and images are local. On HTTPS, `offline.js` caches the application after a successful first visit. Bump its version on each release. Nothing is sent to a server for processing. Existing storage keys below are retained. No new public URL.
+
+- `css/identity.css` provides screen styles; print pagination is unchanged. The price appendix now gives dated return fares alongside dated one-way fares.
+- `js/stats.js`: Alt+5 opens monthly car use. The numerator for days per car visit is the calendar span selected (default: first through last uploaded visit, clipped to selected months). Mixed visits count once if a matching car activity remains. The gap statistic averages elapsed days between distinct usage dates in each month. No vehicle identity is present in the source. Alt+6 compares current counts and competition ranks with the whole upload including excluded activities. Both tables export XLSX.
+- All 23 built-in city fares use the previous rate through 2026-12-09 and the revised rate from 2026-12-10 (10 December is the first day at the new rate). Existing or legacy workbook scalar fares equal to the previous defaults are upgraded; other custom prices and timelines remain authoritative. New backup workbooks mark the settings version to preserve intentional single-rate overrides.
+- Arabic matching normalizes presentation forms, diacritics, digits and spacing. Search supports reordered terms and small typos. Entity labels are not rewritten. Building identifiers preserve known shared sites.
+- Before release, run both test scripts below and check a real workbook across the cutoff and A4 print preview. No server build required.
+
 ## Activity report
 - Concise, neutral wording throughout; section headings ruled, KPIs in a single strip, totals bolded with tabular figures.
 - Optional charts toggle (`رسوم بيانية`, saved in `addad3.act`, off by default). Only two, and each one appears only when it has enough data to say something:
@@ -21,7 +31,7 @@ Works out travel allowances (بدلات المرور) from the inspection-visits
 
 All costing is done per person per day by `dayPlans()` in `js/engine.js`; stops are taken in sheet order.
 
-- **One costed stop per building per person per day:** edit `أرقام المواقع` in Settings or the `رقم الموقع` column of the `الجهات` Excel sheet. Give entities in the same city the same number to share a building, and different numbers to separate them. The seed list has reserved building numbers 101–103; other built-in numbers are based on the list order, so append new entries rather than reordering it. An unknown entity without a number is treated as its own location. The former `دمنهور الشاملة` name resolves to `دمنهور قوي عاملة` without changing the saved source rows or their exclusions.
+- **One costed stop per building per person per day:** edit `أرقام المواقع` in Settings or the `رقم الموقع` column of the `الجهات` Excel sheet. Give entities in the same city the same number to share a building, and different numbers to separate them. The seed list has reserved building numbers 101–103; other built-in numbers are based on the list order, so append new entries rather than reordering it. An unknown entity without a number is treated as its own location. `دمنهور الشاملة` and `دمنهور قوي عاملة` retain separate labels at location 103.
 - **Departure service:** `من الفرع الي الموقف` is off by default. It adds one unit of the applicable service fare per person per day when travelling outside Damanhour without the authority car. It is also included in the no-car comparison.
 - **One internal fee per day (بدل داخلي):** a person gets at most one internal fee per day, whatever the number of places or whether they are in the same city. Setting: *بدل داخلي واحد فقط لكل فرد في اليوم* (on by default). Damanhour service and car allowances are not affected.
 - **One route for several cities (خط سير واحد):** stops outside Damanhour that the person did without the car form one trip: Damanhour → A → B → Damanhour, priced as `fare(A) + hop(A→B) + fare(B)`.
